@@ -148,7 +148,11 @@ If your algorithm has not been migrated, you can continue to use the [0.x branch
 
 ## Installation
 
-Please refer to [installation.md](https://mmpose.readthedocs.io/en/latest/installation.html) for more detailed installation and dataset preparation.
+The `modernize-2026` branch runs on Python 3.13+, PyTorch 2.10+ and CUDA 13.
+Step-by-step instructions for a Conda environment, a uv environment and
+Docker are in [docs/en/installation.md](docs/en/installation.md#python-313-and-pytorch-210-modernize-2026-branch).
+
+For the older stack, please refer to [installation.md](https://mmpose.readthedocs.io/en/latest/installation.html) for more detailed installation and dataset preparation.
 
 ## Getting Started
 

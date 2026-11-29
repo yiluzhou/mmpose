@@ -4,6 +4,13 @@ We recommend that users follow our best practices to install MMPose. However, th
 
 - [Installation](#installation)
   - [Python 3.13+ and PyTorch 2.10+ (modernize-2026 branch)](#python-313-and-pytorch-210-modernize-2026-branch)
+    - [Before you start](#before-you-start)
+    - [Option A: Conda environment](#option-a-conda-environment)
+    - [Option B: uv environment](#option-b-uv-environment)
+    - [Option C: Docker](#option-c-docker)
+    - [Check the installation](#check-the-installation)
+    - [CPU only](#cpu-only)
+    - [Common problems](#common-problems)
   - [Prerequisites](#prerequisites)
   - [Best Practices](#best-practices)
     - [Build MMPose from source](#build-mmpose-from-source)
@@ -37,34 +44,115 @@ Tested combinations (Linux, RTX 3090):
 | 3.13   | 2.10.0  | 0.25.0      | 13.0 |
 | 3.14   | 2.15.0  | 0.29.2      | 13.4 |
 
-**Step 1.** Create an environment and install PyTorch for your CUDA version
-(see [pytorch.org](https://pytorch.org/get-started/locally/)):
+There are three ways to set it up; pick one:
+
+- [Conda](#option-a-conda-environment): an environment managed by Conda.
+  Conda can also provide the CUDA toolkit, so nothing has to be installed
+  system-wide.
+- [uv](#option-b-uv-environment): a virtual environment inside the MMPose
+  folder, managed by [uv](https://docs.astral.sh/uv/). Needs a CUDA toolkit
+  installed on the system.
+- [Docker](#option-c-docker): an image with everything built in. Only Docker
+  and the NVIDIA driver are needed on the host.
+
+All three run the same steps: install PyTorch, build the OpenMMLab
+dependencies from source, then install MMPose.
+
+### Before you start
+
+- **Operating system:** Linux, or Windows through WSL2. The steps were tested
+  on Ubuntu under WSL2. macOS and native Windows were not tested.
+
+- **GPU and driver:** an NVIDIA GPU of compute capability 7.5 or newer
+  (Turing, RTX 20 series, and later; CUDA 13 no longer supports older GPUs)
+  and an NVIDIA driver for CUDA 13 (release 580 or newer). `nvidia-smi`
+  shows the driver and the newest CUDA version it supports in its header:
+
+  ```shell
+  nvidia-smi
+  nvidia-smi --query-gpu=name,compute_cap --format=csv
+  ```
+
+  Under WSL2, install the driver on Windows only; do not install a Linux
+  driver inside WSL.
+
+- **Tools:** `git`, and for the Conda and uv options a C++ compiler
+  (`sudo apt install build-essential` on Ubuntu). The Docker image has both.
+
+- **Time and disk:** compiling MMCV's CUDA operators takes 10 to 30 minutes
+  for one GPU architecture and longer for several. The environment needs
+  about 6 GB (Conda with its CUDA toolkit about 12 GB) and the Docker image
+  about 24 GB.
+
+Which GPU architectures MMCV compiles for is set by `TORCH_CUDA_ARCH_LIST`.
+Use your GPU's compute capability from the `nvidia-smi` command above, for
+example:
+
+| GPU                                   | `TORCH_CUDA_ARCH_LIST` |
+| ------------------------------------- | ---------------------- |
+| RTX 20 series, T4                     | `7.5`                  |
+| A100                                  | `8.0`                  |
+| RTX 30 series, A6000                  | `8.6`                  |
+| RTX 40 series, L4, L40                | `8.9`                  |
+| H100, H200                            | `9.0`                  |
+| B200                                  | `10.0`                 |
+| RTX 50 series, RTX PRO 6000 Blackwell | `12.0`                 |
+
+Several values separated by spaces, such as `"8.6 8.9"`, build for each of
+those GPUs. Without the variable, MMCV builds for the GPU it finds.
+
+### Option A: Conda environment
+
+**Step A1.** Install [Miniconda](https://docs.conda.io/en/latest/miniconda.html)
+if you do not have Conda, then create and activate an environment:
 
 ```shell
 conda create --name mmpose python=3.13 -y
 conda activate mmpose
-pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu134
 ```
 
-**Step 2.** Point `CUDA_HOME` at a CUDA 13 toolkit, the same major version as
-PyTorch's (`python -c "import torch; print(torch.version.cuda)"`); a newer
-minor version also works (tested: toolkit 13.5 with PyTorch built for 13.4).
-MMCV compiles its CUDA operators with it. To build for your GPU only, set its
-compute capability:
+Python 3.14 works the same way (`python=3.14`).
+
+**Step A2.** Get a CUDA 13 toolkit for compiling MMCV. Its major version must
+match PyTorch's CUDA version (13); a different minor version also works
+(tested: toolkit 13.5 with PyTorch built for 13.4). Either install it into
+the environment with Conda:
 
 ```shell
-export CUDA_HOME=/usr/local/cuda-13.4
+conda install -y cuda-toolkit=13.4
+export CUDA_HOME=$CONDA_PREFIX
+```
+
+or use a toolkit already installed on the system, for example from
+[NVIDIA's CUDA downloads](https://developer.nvidia.com/cuda-downloads)
+(on WSL2 pick "WSL-Ubuntu", which comes without a driver):
+
+```shell
+export CUDA_HOME=/usr/local/cuda-13.4   # or wherever your toolkit is
 export PATH=$CUDA_HOME/bin:$PATH
-export TORCH_CUDA_ARCH_LIST="8.6"   # RTX 30 series; 8.9 for RTX 40, 12.0 for RTX 50
 ```
 
-Without a CUDA toolkit, MMCV builds CPU operators only (see
-[Install on CPU-only platforms](#install-on-cpu-only-platforms)).
+Check that the right compiler is found with `nvcc --version`. The Conda
+toolkit also installs Conda's GCC into the environment, which is then used
+for compiling.
 
-**Step 3.** Build and install the OpenMMLab dependencies. Building MMCV takes
-10 to 30 minutes.
+**Step A3.** Install PyTorch and torchvision built for CUDA 13 (other versions:
+[pytorch.org](https://pytorch.org/get-started/locally/)):
 
 ```shell
+pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu134
+python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+```
+
+The last line should print `2.15.0+cu134 13.4 True`.
+
+**Step A4.** Set the GPU architecture (see the table above) and build the
+OpenMMLab dependencies:
+
+```shell
+export TORCH_CUDA_ARCH_LIST="8.6"   # your GPU
+export MAX_JOBS=8                    # parallel compile jobs; lower it if memory runs out
+
 pip install -U pip setuptools wheel ninja cython numpy opencv-python-headless
 pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
 FORCE_CUDA=1 pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
@@ -73,9 +161,14 @@ pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmdete
     "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
 ```
 
-`.github/workflows/scripts/install_deps.sh` runs the same commands.
+`--no-build-isolation` builds each package against the PyTorch and NumPy that
+are already installed, instead of downloading fresh copies for the build.
+`FORCE_CUDA=1` makes MMCV compile its CUDA operators even when no GPU is
+visible during the build. `mmdet` is needed for the person detector in the
+top-down demos and `mmpretrain` for some backbones; skip them if you do not
+need either.
 
-**Step 4.** Install MMPose:
+**Step A5.** Install MMPose from source:
 
 ```shell
 git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
@@ -84,15 +177,178 @@ pip install --no-build-isolation -v -e .
 pip install -r requirements/albu.txt   # optional: Albumentation transform
 ```
 
-`--no-build-isolation` lets the install see the OpenCV package that is
-already present, so it does not add `opencv-python` next to
-`opencv-python-headless` (both write the same `cv2` files).
+`-e` installs MMPose in editable mode, so changes to the code take effect
+without reinstalling. `--no-build-isolation` lets the install see the
+OpenCV package that is already present, so it does not add `opencv-python`
+next to `opencv-python-headless` (both write the same `cv2` files).
 
-**Step 5.** Check the installation by running a pretrained model on a test
-image. Do not install `openmim` for `mim download`: it does not run on Python
-3.12 or newer and downgrades `setuptools` and other packages.
+Then [verify the installation](#check-the-installation). When you open a new
+terminal later, `conda activate mmpose` is all that is needed; `CUDA_HOME`
+and `TORCH_CUDA_ARCH_LIST` only matter while building.
+
+### Option B: uv environment
+
+**Step B1.** Install uv (see
+[uv's installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+for other ways):
 
 ```shell
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Step B2.** Install a CUDA 13 toolkit on the system, for example from
+[NVIDIA's CUDA downloads](https://developer.nvidia.com/cuda-downloads)
+(on WSL2 pick "WSL-Ubuntu"), and point `CUDA_HOME` at it. Its major version
+must match PyTorch's CUDA version (13); a different minor version also works
+(tested: toolkit 13.5 with PyTorch built for 13.4).
+
+```shell
+export CUDA_HOME=/usr/local/cuda-13.4   # or wherever your toolkit is
+export PATH=$CUDA_HOME/bin:$PATH
+nvcc --version
+```
+
+**Step B3.** Clone MMPose and create a virtual environment in it. uv downloads
+Python 3.13 if it is not installed.
+
+```shell
+git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+cd mmpose
+uv venv --python 3.13
+source .venv/bin/activate
+```
+
+**Step B4.** Install PyTorch and torchvision built for CUDA 13:
+
+```shell
+uv pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu134
+python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+```
+
+The last line should print `2.15.0+cu134 13.4 True`.
+
+**Step B5.** Set the GPU architecture (see the table above) and build the
+OpenMMLab dependencies. The build tools are installed first because
+`--no-build-isolation` builds with the packages in the environment:
+
+```shell
+export TORCH_CUDA_ARCH_LIST="8.6"   # your GPU
+export MAX_JOBS=8                    # parallel compile jobs; lower it if memory runs out
+
+uv pip install setuptools wheel ninja cython numpy opencv-python-headless
+uv pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
+FORCE_CUDA=1 uv pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
+uv pip install --no-build-isolation "xtcocotools @ git+https://github.com/yiluzhou/xtcocoapi.git@modernize-2026"
+uv pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
+    "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
+```
+
+**Step B6.** Install MMPose from the cloned folder:
+
+```shell
+uv pip install --no-build-isolation -e .
+uv pip install -r requirements/albu.txt   # optional: Albumentation transform
+```
+
+Then [verify the installation](#check-the-installation). Later, run
+`source .venv/bin/activate` in the `mmpose` folder to use the environment.
+Use `uv pip`, not `pip`, to add packages: uv environments do not include pip.
+`uv sync` and `uv run` are not supported, because MMPose has no uv project
+file.
+
+### Option C: Docker
+
+**Step C1.** Install Docker Engine 19.03 or newer
+([guide](https://docs.docker.com/engine/install/)) and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+which lets containers use the GPU. On Ubuntu, including Docker Engine inside
+WSL2:
+
+```shell
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+  | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+sudo apt-get update
+sudo apt-get install -y nvidia-container-toolkit
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+```
+
+Docker Desktop for Windows already supports GPUs through WSL2 and does not
+need the toolkit. Check that containers can see the GPU:
+
+```shell
+docker run --rm --gpus all ubuntu nvidia-smi -L
+```
+
+It should list your GPU. If it fails with `could not select device driver ""`, the toolkit is not installed or Docker was not restarted.
+
+**Step C2.** Build the image. The [Dockerfile](https://github.com/yiluzhou/mmpose/blob/modernize-2026/docker/Dockerfile) starts
+from the official PyTorch image (PyTorch 2.15.0, CUDA 13.4, cuDNN 9, Python
+3.12), clones the `modernize-2026` branches and builds everything inside the
+image, so a local MMPose clone is only needed for the Dockerfile itself:
+
+```shell
+git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+cd mmpose
+docker build -t mmpose --build-arg TORCH_CUDA_ARCH_LIST=8.6 docker/
+```
+
+Build arguments, each passed as `--build-arg NAME=value`:
+
+| Argument               | Default                                         | Meaning                                                                                            |
+| ---------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `TORCH_CUDA_ARCH_LIST` | `7.5 8.0 8.6 8.9 9.0 10.0 12.0+PTX`             | GPUs to compile for. One value builds much faster; the default runs on every CUDA 13 GPU.          |
+| `PYTORCH`, `CUDA`      | `2.15.0`, `13.4`                                | Base image `pytorch/pytorch:${PYTORCH}-cuda${CUDA}-cudnn9-devel`, for example `2.10.0` and `13.0`. |
+| `FORK`, `BRANCH`       | `https://github.com/yiluzhou`, `modernize-2026` | Where the MMPose and OpenMMLab repositories are cloned from.                                       |
+
+The image is built from the branches on GitHub, not from your local files;
+rebuild with `--no-cache` to pick up new commits.
+
+**Step C3.** Start a container with the GPU, your datasets and a folder for
+results:
+
+```shell
+docker run --gpus all --shm-size=8g -it \
+    -v /path/to/datasets:/mmpose/data \
+    -v $PWD/work_dirs:/mmpose/work_dirs \
+    mmpose
+```
+
+- `/path/to/datasets` is your folder with the datasets, laid out as in
+  [dataset preparation](./dataset_zoo/2d_body_keypoint.md) (for example
+  `coco/annotations` and `coco/train2017`). It appears as `data/` in the
+  MMPose folder, where the configs look for it.
+- `work_dirs` receives checkpoints, logs and other outputs. Files written
+  from the container belong to `root`; run
+  `sudo chown -R $USER work_dirs` to take them over.
+- `--shm-size=8g` gives the data loader workers enough shared memory;
+  without it, training with several workers can fail with a bus error or a killed `DataLoader` worker.
+- Add `-v $HOME/.cache/torch:/root/.cache/torch` to keep downloaded
+  checkpoints between containers.
+
+The container opens a shell in `/mmpose`, where you run the commands in
+[Check the installation](#check-the-installation) and the
+[training and testing tools](./user_guides/train_and_test.md), for example:
+
+```shell
+python tools/train.py configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w32_8xb64-210e_coco-256x192.py
+bash tools/dist_train.sh configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w32_8xb64-210e_coco-256x192.py 2
+```
+
+If `docker` needs `sudo` on your machine, either prefix the commands with
+`sudo` or add yourself to the `docker` group
+(`sudo usermod -aG docker $USER`, then log in again).
+
+### Check the installation
+
+Run a pretrained model on a test image from the `mmpose` folder (in Docker,
+inside the container):
+
+```shell
+python -c "import torch, mmcv, mmpose; from mmcv.ops import get_compiling_cuda_version; print(torch.__version__, torch.cuda.is_available(), mmcv.__version__, mmpose.__version__, get_compiling_cuda_version())"
 wget https://download.openmmlab.com/mmpose/v1/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w48_8xb32-210e_coco-256x192-0e67c616_20220913.pth
 python demo/image_demo.py tests/data/coco/000000000785.jpg \
     configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w48_8xb32-210e_coco-256x192.py \
@@ -100,12 +356,52 @@ python demo/image_demo.py tests/data/coco/000000000785.jpg \
     --out-file vis_results.jpg --draw-heatmap
 ```
 
-`vis_results.jpg` should show the skier's keypoints and heatmaps, as in
-[Verify the installation](#verify-the-installation).
+The first line should print something like
+`2.15.0+cu134 True 2.2.0 1.3.2 13.4`; the last number is the version of
+the CUDA toolkit MMCV's operators were compiled with, and `not available` there means they
+were built for CPU only. `vis_results.jpg` should show the skier's keypoints
+and heatmaps, as in [Verify the installation](#verify-the-installation). In
+Docker, write it to `work_dirs/vis_results.jpg` to see it on the host.
 
-If reading a video from an `https://` URL fails with `certificate verify failed`, point the FFmpeg bundled with the OpenCV wheel at the system
-certificates, for example `export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt`
-on Debian and Ubuntu.
+Do not install `openmim` for `mim download`: it does not run on Python 3.12
+or newer and downgrades `setuptools` and other packages.
+
+To run the unit tests as well (5 to 10 minutes on a GPU):
+
+```shell
+pip install -r requirements/tests.txt -r requirements/poseval.txt   # with uv: uv pip install
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt   # already set in Docker
+python -m pytest tests/
+```
+
+All tests should pass, apart from a few that are skipped (such as the
+`openmim` one).
+
+### CPU only
+
+Leave out the CUDA toolkit, `FORCE_CUDA` and `TORCH_CUDA_ARCH_LIST`, and
+install the CPU build of PyTorch:
+
+```shell
+pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+```
+
+MMCV then builds CPU operators only, which takes a few minutes. Training and
+inference run on the CPU; pass `--device cpu` to the demos.
+
+### Common problems
+
+| Problem                                                                                    | Fix                                                                                                            |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `ModuleNotFoundError: No module named 'torch'` while building mmcv, mmdet or xtcocotools   | Add `--no-build-isolation`, and install PyTorch first.                                                         |
+| `The detected CUDA version (12.x) mismatches the version that was used to compile PyTorch` | `CUDA_HOME` points to a CUDA 12 toolkit. Point it at a CUDA 13 toolkit and put its `bin` first in `PATH`.      |
+| `nvcc fatal : Unsupported gpu architecture 'compute_70'` or similar                        | CUDA 13 cannot compile for GPUs older than compute capability 7.5. Remove those from `TORCH_CUDA_ARCH_LIST`.   |
+| The compiler is killed, or the machine runs out of memory, while building mmcv             | Lower `MAX_JOBS`, for example `MAX_JOBS=4`.                                                                    |
+| `no kernel image is available for execution on the device`                                 | MMCV was built for another GPU. Rebuild it with your GPU in `TORCH_CUDA_ARCH_LIST`, adding `--force-reinstall --no-deps`. |
+| `error: externally-managed-environment`                                                    | pip is installing into the system Python. Activate your Conda or uv environment first.                         |
+| Reading an `https://` video fails with `certificate verify failed`                         | The FFmpeg in the OpenCV wheel looks for certificates elsewhere: `export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (Debian and Ubuntu). |
+| `module 'pkgutil' has no attribute 'ImpImporter'` from `mim`                               | `openmim` does not support Python 3.12+. Uninstall it, reinstall `setuptools` with `pip install -U setuptools`, and download checkpoints with `wget` or by passing their URL to the demo or config. |
+| `docker: Error response from daemon: could not select device driver ""`                    | Install the NVIDIA Container Toolkit and restart Docker (Step C1).                                             |
 
 ## Prerequisites
 
@@ -323,29 +619,8 @@ Note that within Jupyter, the exclamation mark `!` is used to call external exec
 
 ### Using MMPose with Docker
 
-We provide a [Dockerfile](https://github.com/open-mmlab/mmpose/blob/master/docker/Dockerfile) to build an image. Ensure that your [docker version](https://docs.docker.com/engine/install/) >=19.03.
-
-```shell
-# build an image with PyTorch 2.15.0, CUDA 13.4 and cuDNN 9, with MMPose and
-# its dependencies built from the modernize-2026 branches
-docker build -t mmpose docker/
-# other versions: any pytorch/pytorch devel image with CUDA 13, for example
-docker build -t mmpose --build-arg PYTORCH=2.10.0 --build-arg CUDA=13.0 docker/
-```
-
-**Important:** Make sure you've installed the [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html#docker).
-
-Run it with
-
-```shell
-docker run --gpus all --shm-size=8g -it -v {DATA_DIR}:/mmpose/data mmpose
-```
-
-`{DATA_DIR}` is your local folder containing all the datasets for mmpose.
-
-```{note}
-If you encounter the error message like `permission denied`, please add `sudo` at the start of the command and try it again.
-```
+See [Option C: Docker](#option-c-docker) above for building and running the
+image of the `modernize-2026` branch.
 
 ## Trouble shooting
 
