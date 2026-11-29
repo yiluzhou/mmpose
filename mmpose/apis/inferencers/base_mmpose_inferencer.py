@@ -257,15 +257,9 @@ class BaseMMPoseInferencer(BaseInferencer):
 
         # Set video input flag and metadata.
         self._video_input = True
-        (major_ver, minor_ver, subminor_ver) = (cv2.__version__).split('.')
-        if int(major_ver) < 3:
-            fps = vcap.get(cv2.cv.CV_CAP_PROP_FPS)
-            width = vcap.get(cv2.cv.CV_CAP_PROP_FRAME_WIDTH)
-            height = vcap.get(cv2.cv.CV_CAP_PROP_FRAME_HEIGHT)
-        else:
-            fps = vcap.get(cv2.CAP_PROP_FPS)
-            width = vcap.get(cv2.CAP_PROP_FRAME_WIDTH)
-            height = vcap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        fps = vcap.get(cv2.CAP_PROP_FPS)
+        width = vcap.get(cv2.CAP_PROP_FRAME_WIDTH)
+        height = vcap.get(cv2.CAP_PROP_FRAME_HEIGHT)
         self.video_info = dict(
             fps=fps,
             name='webcam.mp4',

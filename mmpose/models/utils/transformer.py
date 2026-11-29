@@ -521,7 +521,8 @@ class SinePositionalEncoding(nn.Module):
                     torch.arange(
                         int(h), dtype=torch.float32, device=self.dim_t.device),
                     torch.arange(
-                        int(w), dtype=torch.float32, device=self.dim_t.device))
+                        int(w), dtype=torch.float32, device=self.dim_t.device),
+                    indexing='ij')
                 grid_h, grid_w = grid_h.flatten(), grid_w.flatten()
             else:
                 assert position.size(-1) == 2

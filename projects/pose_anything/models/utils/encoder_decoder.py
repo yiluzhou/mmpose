@@ -73,7 +73,8 @@ class ProposalGenerator(nn.Module):
             torch.linspace(
                 0.5, h - 0.5, h, dtype=torch.float32, device=device),  # (h, w)
             torch.linspace(
-                0.5, w - 0.5, w, dtype=torch.float32, device=device))
+                0.5, w - 0.5, w, dtype=torch.float32, device=device),
+            indexing='ij')
 
         # compute softmax and sum up
         coord_grid = torch.stack([grid_x, grid_y],

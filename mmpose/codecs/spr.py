@@ -253,7 +253,7 @@ class SPR(BaseKeypointCodec):
         displacements = displacements.view(k, 2, h, w)
 
         # convert displacements to a dense keypoint prediction
-        y, x = torch.meshgrid(torch.arange(h), torch.arange(w))
+        y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing='ij')
         regular_grid = torch.stack([x, y], dim=0).to(displacements)
         posemaps = (regular_grid[None] + displacements).flatten(2)
 

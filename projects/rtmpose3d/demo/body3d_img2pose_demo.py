@@ -350,11 +350,7 @@ def main():
         else:
             video = cv2.VideoCapture(args.input)
 
-        (major_ver, minor_ver, subminor_ver) = (cv2.__version__).split('.')
-        if int(major_ver) < 3:
-            fps = video.get(cv2.cv.CV_CAP_PROP_FPS)
-        else:
-            fps = video.get(cv2.CAP_PROP_FPS)
+        fps = video.get(cv2.CAP_PROP_FPS)
 
         video_writer = None
         frame_idx = 0

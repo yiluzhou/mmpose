@@ -255,7 +255,7 @@ class SpatialAttention(nn.Module):
             coordinates for each element in the heatmap.
         """
         w, h = heatmap_size
-        y, x = torch.meshgrid(torch.arange(h), torch.arange(w))
+        y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing='ij')
         pixel_coords = torch.stack((x, y), dim=-1).reshape(-1, 2)
         pixel_coords = pixel_coords.float().to(device) + 0.5
         return pixel_coords
