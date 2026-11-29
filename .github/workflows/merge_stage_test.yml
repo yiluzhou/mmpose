@@ -6,6 +6,7 @@ on:
       - dev-1.x
       - main
       - modernize-2026
+  workflow_dispatch:
     paths-ignore:
       - 'README.md'
       - 'README_zh-CN.md'
