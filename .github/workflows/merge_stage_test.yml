@@ -68,6 +68,7 @@ jobs:
       image: pytorch/pytorch:2.10.0-cuda13.0-cudnn9-devel
     env:
       FORCE_CUDA: '1'
+      PIP_BREAK_SYSTEM_PACKAGES: '1'  # the image's system Python is PEP 668 managed
       TORCH_CUDA_ARCH_LIST: '8.6'
       MAX_JOBS: '4'
     steps:
