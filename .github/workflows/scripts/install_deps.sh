@@ -21,5 +21,5 @@ python -m pip install --no-build-isolation -v \
     "mmcv @ git+${FORK}/mmcv.git@${BRANCH}"
 python -m pip install --no-build-isolation \
     "xtcocotools @ git+${FORK}/xtcocoapi.git@${BRANCH}"
-python -m pip install "mmdet @ git+${FORK}/mmdetection.git@${BRANCH}" \
+python -m pip install --no-build-isolation "mmdet @ git+${FORK}/mmdetection.git@${BRANCH}" \
     "mmpretrain @ git+${FORK}/mmpretrain.git@${BRANCH}"

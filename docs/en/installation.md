@@ -69,7 +69,7 @@ pip install -U pip setuptools wheel ninja cython numpy opencv-python-headless
 pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
 FORCE_CUDA=1 pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
 pip install --no-build-isolation "xtcocotools @ git+https://github.com/yiluzhou/xtcocoapi.git@modernize-2026"
-pip install "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
+pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
     "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
 ```
 

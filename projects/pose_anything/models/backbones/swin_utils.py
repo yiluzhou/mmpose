@@ -90,10 +90,13 @@ def remap_pretrained_keys_swin(model, checkpoint_model, logger):
                     for i in range(nH1):
                         z = relative_position_bias_table_pretrained[:, i].view(
                             src_size, src_size).float().numpy()
-                        f_cubic = interpolate.interp2d(x, y, z, kind='cubic')
+                        # interp2d(x, y, z, kind='cubic') was removed in
+                        # SciPy 1.14; on a regular grid it is this spline
+                        f_cubic = interpolate.RectBivariateSpline(
+                            y, x, z, kx=3, ky=3, s=0)
                         all_rel_pos_bias.append(
-                            torch.Tensor(f_cubic(dx,
-                                                 dy)).contiguous().view(-1, 1).
+                            torch.Tensor(f_cubic(dy,
+                                                 dx)).contiguous().view(-1, 1).
                             to(relative_position_bias_table_pretrained.device))
 
                     new_rel_pos_bias = torch.cat(all_rel_pos_bias, dim=-1)

@@ -37,7 +37,7 @@ CUDA_VISIBLE_DEVICES=-1 python tools/train.py ${CONFIG_FILE} [ARGS]
 
 ### Train with multiple GPUs
 
-We provide a shell script to start a multi-GPUs task with `torch.distributed.launch`.
+We provide a shell script to start a multi-GPUs task with `torch.distributed.run` (torchrun).
 
 ```shell
 bash ./tools/dist_train.sh ${CONFIG_FILE} ${GPU_NUM} [PY_ARGS]
@@ -307,7 +307,7 @@ CUDA_VISIBLE_DEVICES=-1 python tools/test.py ${CONFIG_FILE} ${CHECKPOINT_FILE} [
 
 ### Test with multiple GPUs
 
-We provide a shell script to start a multi-GPUs task with `torch.distributed.launch`.
+We provide a shell script to start a multi-GPUs task with `torch.distributed.run` (torchrun).
 
 ```shell
 bash ./tools/dist_test.sh ${CONFIG_FILE} ${CHECKPOINT_FILE} ${GPU_NUM} [PY_ARGS]
