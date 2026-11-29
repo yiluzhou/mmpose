@@ -88,7 +88,19 @@ pip install -r requirements/albu.txt   # optional: Albumentation transform
 already present, so it does not add `opencv-python` next to
 `opencv-python-headless` (both write the same `cv2` files).
 
-**Step 5.** Check the installation as described in
+**Step 5.** Check the installation by running a pretrained model on a test
+image. Do not install `openmim` for `mim download`: it does not run on Python
+3.12 or newer and downgrades `setuptools` and other packages.
+
+```shell
+wget https://download.openmmlab.com/mmpose/v1/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w48_8xb32-210e_coco-256x192-0e67c616_20220913.pth
+python demo/image_demo.py tests/data/coco/000000000785.jpg \
+    configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w48_8xb32-210e_coco-256x192.py \
+    td-hm_hrnet-w48_8xb32-210e_coco-256x192-0e67c616_20220913.pth \
+    --out-file vis_results.jpg --draw-heatmap
+```
+
+`vis_results.jpg` should show the skier's keypoints and heatmaps, as in
 [Verify the installation](#verify-the-installation).
 
 ## Prerequisites

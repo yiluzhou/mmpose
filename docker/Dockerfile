@@ -8,8 +8,11 @@ FROM pytorch/pytorch:${PYTORCH}-cuda${CUDA}-cudnn${CUDNN}-devel
 ARG FORK="https://github.com/yiluzhou"
 ARG BRANCH="modernize-2026"
 
-# CUDA 13 supports compute capability 7.5 (Turing) and newer
-ENV TORCH_CUDA_ARCH_LIST="7.5 8.0 8.6 8.9 9.0 10.0 12.0+PTX"
+# GPUs to compile the mmcv operators for; CUDA 13 supports compute
+# capability 7.5 (Turing) and newer. Pass one value, e.g.
+# --build-arg TORCH_CUDA_ARCH_LIST=8.6, for a faster build.
+ARG TORCH_CUDA_ARCH_LIST="7.5 8.0 8.6 8.9 9.0 10.0 12.0+PTX"
+ENV TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}"
 ENV TORCH_NVCC_FLAGS="-Xfatbin -compress-all"
 ENV FORCE_CUDA="1"
 ENV MAX_JOBS="8"
