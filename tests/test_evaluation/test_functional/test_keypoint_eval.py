@@ -146,6 +146,42 @@ class TestKeypointEval(TestCase):
         self.assertAlmostEqual(avg_acc, 0.5, delta=1e-4)
         self.assertAlmostEqual(cnt, 2, delta=1e-4)
 
+    def test_pck_accuracy_from_tensors(self):
+        """Tensors (as the heads pass them) give the numpy results."""
+        import torch
+
+        from mmpose.evaluation.functional import simcc_pck_accuracy
+        rng = np.random.default_rng(0)
+        devices = ['cpu'] + (['cuda'] if torch.cuda.is_available() else [])
+        for _ in range(5):
+            out = rng.standard_normal((8, 17, 16, 12)).astype(np.float32)
+            tgt = rng.standard_normal((8, 17, 16, 12)).astype(np.float32)
+            # ties and non-positive maxima
+            out[0, 0] = 0.5
+            tgt[1, 1] = -1.0
+            mask = rng.random((8, 17)) > 0.3
+            ref = pose_pck_accuracy(out, tgt, mask, thr=0.1)
+            sx = rng.standard_normal((8, 17, 48)).astype(np.float32)
+            sy = rng.standard_normal((8, 17, 64)).astype(np.float32)
+            tx = rng.standard_normal((8, 17, 48)).astype(np.float32)
+            ty = rng.standard_normal((8, 17, 64)).astype(np.float32)
+            sx[2, 3] = -2.0
+            ref_s = simcc_pck_accuracy((sx, sy), (tx, ty), 2.0, mask)
+            for dev in devices:
+                res = pose_pck_accuracy(
+                    torch.from_numpy(out).to(dev),
+                    torch.from_numpy(tgt).to(dev),
+                    mask,
+                    thr=0.1)
+                np.testing.assert_array_equal(res[0], ref[0])
+                self.assertEqual(res[1], ref[1])
+                self.assertEqual(res[2], ref[2])
+                t = [torch.from_numpy(x).to(dev) for x in (sx, sy, tx, ty)]
+                res_s = simcc_pck_accuracy((t[0], t[1]), (t[2], t[3]), 2.0,
+                                           mask)
+                np.testing.assert_array_equal(res_s[0], ref_s[0])
+                self.assertEqual(res_s[1], ref_s[1])
+
     def test_multilabel_classification_accuracy(self):
         output = np.array([[0.7, 0.8, 0.4], [0.8, 0.1, 0.1]])
         target = np.array([[1, 0, 0], [1, 0, 1]])

@@ -424,8 +424,8 @@ class MSPNHead(BaseHead):
 
         # calculate accuracy
         _, avg_acc, _ = pose_pck_accuracy(
-            output=to_numpy(msmu_pred_heatmaps[-1]),
-            target=to_numpy(gt_heatmaps),
+            output=msmu_pred_heatmaps[-1],
+            target=gt_heatmaps,
             mask=to_numpy(keypoint_weights[:, -1]) > 0)
 
         acc_pose = torch.tensor(avg_acc, device=gt_heatmaps.device)

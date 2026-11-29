@@ -1,10 +1,50 @@
 # Copyright (c) OpenMMLab. All rights reserved.
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 import numpy as np
+import torch
 
 from mmpose.codecs.utils import get_heatmap_maximum, get_simcc_maximum
 from .mesh_eval import compute_similarity_transform
+
+
+def _heatmap_maximum(heatmaps: Union[np.ndarray, torch.Tensor]) -> np.ndarray:
+    """Locations of the heatmap maxima, as :func:`get_heatmap_maximum`.
+
+    A tensor is reduced on its own device and only the locations are copied to
+    the host, instead of the whole heatmaps.
+    """
+    if not isinstance(heatmaps, torch.Tensor):
+        return get_heatmap_maximum(heatmaps)[0]
+    B, K, H, W = heatmaps.shape
+    flat = heatmaps.detach().reshape(B * K, -1)
+    vals, idx = flat.max(dim=1)
+    # torch.max and np.argmax both return the first maximal index
+    idx = idx.cpu().numpy()
+    vals = vals.float().cpu().numpy()
+    y_locs, x_locs = np.unravel_index(idx, shape=(H, W))
+    locs = np.stack((x_locs, y_locs), axis=-1).astype(np.float32)
+    locs[vals <= 0.] = -1
+    return locs.reshape(B, K, 2)
+
+
+def _simcc_maximum(simcc_x: Union[np.ndarray, torch.Tensor],
+                   simcc_y: Union[np.ndarray, torch.Tensor]) -> np.ndarray:
+    """Locations of the SimCC maxima, as :func:`get_simcc_maximum`.
+
+    Tensors are reduced on their own device and only the locations are copied
+    to the host.
+    """
+    if not isinstance(simcc_x, torch.Tensor):
+        return get_simcc_maximum(simcc_x, simcc_y)[0]
+    N, K, _ = simcc_x.shape
+    max_x, x_locs = simcc_x.detach().reshape(N * K, -1).max(dim=1)
+    max_y, y_locs = simcc_y.detach().reshape(N * K, -1).max(dim=1)
+    vals = torch.minimum(max_x, max_y)
+    locs = torch.stack((x_locs, y_locs),
+                       dim=-1).cpu().numpy().astype(np.float32)
+    locs[vals.float().cpu().numpy() <= 0.] = -1
+    return locs.reshape(N, K, 2)
 
 
 def _calc_distances(preds: np.ndarray, gts: np.ndarray, mask: np.ndarray,
@@ -188,8 +228,8 @@ def keypoint_epe(pred: np.ndarray, gt: np.ndarray, mask: np.ndarray) -> float:
     return distance_valid.sum() / max(1, len(distance_valid))
 
 
-def pose_pck_accuracy(output: np.ndarray,
-                      target: np.ndarray,
+def pose_pck_accuracy(output: Union[np.ndarray, torch.Tensor],
+                      target: Union[np.ndarray, torch.Tensor],
                       mask: np.ndarray,
                       thr: float = 0.05,
                       normalize: Optional[np.ndarray] = None) -> tuple:
@@ -209,8 +249,9 @@ def pose_pck_accuracy(output: np.ndarray,
         - heatmap width: W
 
     Args:
-        output (np.ndarray[N, K, H, W]): Model output heatmaps.
-        target (np.ndarray[N, K, H, W]): Groundtruth heatmaps.
+        output (np.ndarray | torch.Tensor[N, K, H, W]): Model output
+            heatmaps. The maxima of tensors are found on their device.
+        target (np.ndarray | torch.Tensor[N, K, H, W]): Groundtruth heatmaps.
         mask (np.ndarray[N, K]): Visibility of the target. False for invisible
             joints, and True for visible. Invisible joints will be ignored for
             accuracy calculation.
@@ -230,13 +271,13 @@ def pose_pck_accuracy(output: np.ndarray,
     if normalize is None:
         normalize = np.tile(np.array([[H, W]]), (N, 1))
 
-    pred, _ = get_heatmap_maximum(output)
-    gt, _ = get_heatmap_maximum(target)
+    pred = _heatmap_maximum(output)
+    gt = _heatmap_maximum(target)
     return keypoint_pck_accuracy(pred, gt, mask, thr, normalize)
 
 
-def simcc_pck_accuracy(output: Tuple[np.ndarray, np.ndarray],
-                       target: Tuple[np.ndarray, np.ndarray],
+def simcc_pck_accuracy(output: Tuple[Union[np.ndarray, torch.Tensor], ...],
+                       target: Tuple[Union[np.ndarray, torch.Tensor], ...],
                        simcc_split_ratio: float,
                        mask: np.ndarray,
                        thr: float = 0.05,
@@ -255,8 +296,9 @@ def simcc_pck_accuracy(output: Tuple[np.ndarray, np.ndarray],
         - keypoint number: K
 
     Args:
-        output (Tuple[np.ndarray, np.ndarray]): Model predicted SimCC.
-        target (Tuple[np.ndarray, np.ndarray]): Groundtruth SimCC.
+        output (Tuple[np.ndarray | torch.Tensor, ...]): Model predicted
+            SimCC (x, y). The maxima of tensors are found on their device.
+        target (Tuple[np.ndarray | torch.Tensor, ...]): Groundtruth SimCC.
         mask (np.ndarray[N, K]): Visibility of the target. False for invisible
             joints, and True for visible. Invisible joints will be ignored for
             accuracy calculation.
@@ -280,9 +322,9 @@ def simcc_pck_accuracy(output: Tuple[np.ndarray, np.ndarray],
     if normalize is None:
         normalize = np.tile(np.array([[H, W]]), (N, 1))
 
-    pred_coords, _ = get_simcc_maximum(pred_x, pred_y)
+    pred_coords = _simcc_maximum(pred_x, pred_y)
     pred_coords /= simcc_split_ratio
-    gt_coords, _ = get_simcc_maximum(gt_x, gt_y)
+    gt_coords = _simcc_maximum(gt_x, gt_y)
     gt_coords /= simcc_split_ratio
 
     return keypoint_pck_accuracy(pred_coords, gt_coords, mask, thr, normalize)

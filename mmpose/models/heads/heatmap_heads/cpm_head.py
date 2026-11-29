@@ -297,8 +297,8 @@ class CPMHead(BaseHead):
 
         # calculate accuracy
         _, avg_acc, _ = pose_pck_accuracy(
-            output=to_numpy(multi_stage_pred_heatmaps[-1]),
-            target=to_numpy(gt_heatmaps),
+            output=multi_stage_pred_heatmaps[-1],
+            target=gt_heatmaps,
             mask=to_numpy(keypoint_weights) > 0)
 
         acc_pose = torch.tensor(avg_acc, device=gt_heatmaps.device)

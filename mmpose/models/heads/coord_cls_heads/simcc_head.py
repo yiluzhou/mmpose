@@ -349,8 +349,8 @@ class SimCCHead(BaseHead):
 
         # calculate accuracy
         _, avg_acc, _ = simcc_pck_accuracy(
-            output=to_numpy(pred_simcc),
-            target=to_numpy(gt_simcc),
+            output=pred_simcc,
+            target=gt_simcc,
             simcc_split_ratio=self.simcc_split_ratio,
             mask=to_numpy(keypoint_weights) > 0,
         )

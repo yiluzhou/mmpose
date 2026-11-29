@@ -307,8 +307,8 @@ class HeatmapHead(BaseHead):
         # calculate accuracy
         if train_cfg.get('compute_acc', True):
             _, avg_acc, _ = pose_pck_accuracy(
-                output=to_numpy(pred_fields),
-                target=to_numpy(gt_heatmaps),
+                output=pred_fields,
+                target=gt_heatmaps,
                 mask=to_numpy(keypoint_weights) > 0)
 
             acc_pose = torch.tensor(avg_acc, device=gt_heatmaps.device)
