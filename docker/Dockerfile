@@ -16,6 +16,9 @@ ENV TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}"
 ENV TORCH_NVCC_FLAGS="-Xfatbin -compress-all"
 ENV FORCE_CUDA="1"
 ENV MAX_JOBS="8"
+# PyTorch 2.12+ images install PyTorch into the system Python 3.12, which is
+# marked externally managed; installing next to it is intended in this image
+ENV PIP_BREAK_SYSTEM_PACKAGES="1"
 
 RUN apt-get update && apt-get install -y --no-install-recommends git libglib2.0-0 \
     && apt-get clean \
