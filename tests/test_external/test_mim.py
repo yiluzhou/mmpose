@@ -3,7 +3,10 @@ import os
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from mim.commands import download
+import pytest
+
+# openmim is optional and does not run on Python 3.12+
+download = pytest.importorskip('mim.commands').download
 
 
 class TestMIM(TestCase):
