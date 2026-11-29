@@ -103,6 +103,11 @@ python demo/image_demo.py tests/data/coco/000000000785.jpg \
 `vis_results.jpg` should show the skier's keypoints and heatmaps, as in
 [Verify the installation](#verify-the-installation).
 
+If reading a video from an `https://` URL fails with `certificate verify
+failed`, point the FFmpeg bundled with the OpenCV wheel at the system
+certificates, for example `export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt`
+on Debian and Ubuntu.
+
 ## Prerequisites
 
 In this section we demonstrate how to prepare an environment with PyTorch.

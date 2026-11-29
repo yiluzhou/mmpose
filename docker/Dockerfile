@@ -30,3 +30,7 @@ WORKDIR /mmpose
 RUN FORK=${FORK} BRANCH=${BRANCH} bash .github/workflows/scripts/install_deps.sh \
     && pip install --no-cache-dir --no-build-isolation -e . \
     && pip cache purge
+
+# The FFmpeg inside the opencv-python wheels looks for CA certificates in a
+# different place; without this, reading https:// videos fails certificate checks
+ENV SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
