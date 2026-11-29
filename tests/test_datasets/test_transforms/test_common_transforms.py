@@ -6,8 +6,10 @@ from unittest import TestCase
 
 import mmcv
 import numpy as np
+import torch
 from mmcv.transforms import Compose, LoadImageFromFile
 from mmengine.utils import is_list_of
+from torch.utils.data import DataLoader, Dataset
 
 from mmpose.datasets.transforms import (Albumentation, FilterAnnotations,
                                         GenerateTarget, GetBBoxCenterScale,
@@ -395,6 +397,19 @@ class TestRandomBBoxTransform(TestCase):
             'rotate_factor=40.0)')
 
 
+class _AlbuDataset(Dataset):
+
+    def __init__(self, transform, results):
+        self.transform = transform
+        self.results = results
+
+    def __len__(self):
+        return 4
+
+    def __getitem__(self, i):
+        return self.transform(copy.deepcopy(self.results))['img']
+
+
 class TestAlbumentation(TestCase):
 
     def setUp(self):
@@ -416,6 +431,37 @@ class TestAlbumentation(TestCase):
         ])
         results_update = transform(copy.deepcopy(self.results))
         self.assertEqual(results_update['img'].dtype, np.float32)
+
+    def test_seeded_from_torch(self):
+        import albumentations
+        if not hasattr(albumentations.Compose, 'set_random_seed'):
+            self.skipTest('albumentations 1.x uses the global random module')
+        cfg = [
+            dict(type='RandomBrightnessContrast', p=1.0),
+            dict(type='GaussNoise', p=1.0)
+        ]
+
+        def run(seed):
+            torch.manual_seed(seed)
+            transform = Albumentation(transforms=cfg)
+            return [
+                transform(copy.deepcopy(self.results))['img'] for _ in range(4)
+            ]
+
+        # the same seed gives the same augmentations
+        for a, b in zip(run(0), run(0)):
+            np.testing.assert_array_equal(a, b)
+        self.assertFalse(
+            all(np.array_equal(a, b) for a, b in zip(run(0), run(1))))
+
+        # data loader workers draw different augmentations
+        torch.manual_seed(0)
+        loader = DataLoader(
+            _AlbuDataset(Albumentation(transforms=cfg), self.results),
+            batch_size=None,
+            num_workers=2)
+        first, second = list(loader)[:2]  # one sample from each worker
+        self.assertFalse(np.array_equal(first, second))
 
     def test_legacy_args(self):
         # Configs use albumentations 1.x arguments. On 2.x they must be

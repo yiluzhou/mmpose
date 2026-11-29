@@ -1,4 +1,5 @@
 # Copyright (c) OpenMMLab. All rights reserved.
+import os
 import warnings
 from copy import deepcopy
 from typing import Dict, List, Optional, Sequence, Tuple, Union
@@ -7,6 +8,7 @@ import cv2
 import mmcv
 import mmengine
 import numpy as np
+import torch
 from mmcv.image import imflip
 from mmcv.transforms import BaseTransform
 from mmcv.transforms.utils import avoid_cache_randomness, cache_randomness
@@ -689,6 +691,15 @@ class Albumentation(BaseTransform):
         keymap (dict | None): key mapping from ``input key`` to
             ``albumentation-style key``.
             Defaults to None, which will use {'img': 'image'}.
+
+    Note:
+        Albumentations 2 draws its random numbers from a generator of its
+        own, not from ``random`` or ``numpy``. This transform seeds that
+        generator once in each process from ``torch.initial_seed()``: the
+        seed MMEngine sets for training (``randomness.seed``), or in a data
+        loader worker the seed of that worker. The augmentations are then
+        reproducible and differ between workers, as they do with
+        albumentations 1.x.
     """
 
     def __init__(self,
@@ -701,6 +712,8 @@ class Albumentation(BaseTransform):
 
         self.aug = albumentations.Compose(
             [self.albu_builder(t) for t in self.transforms])
+        # process in which ``self.aug`` was last seeded, see `_seed`
+        self._seeded_in: Optional[int] = None
 
         if not keymap:
             self.keymap_to_albu = {
@@ -773,6 +786,7 @@ class Albumentation(BaseTransform):
             results_albu[v] = results[k]
 
         # Apply albumentations transforms
+        self._seed()
         results_albu = self.aug(**results_albu)
 
         # map the albu results back to the original format
@@ -780,6 +794,21 @@ class Albumentation(BaseTransform):
             results[k] = results_albu[v]
 
         return results
+
+    def _seed(self) -> None:
+        """Seed the random generator of albumentations 2 once per process.
+
+        Without this, ``Compose`` seeds its generator from the operating system
+        when it is built: training was not reproducible with a fixed
+        ``randomness.seed``, and the data loader workers, forked with a copy of
+        the same generator, all drew the same augmentations.
+        """
+        if not hasattr(self.aug, 'set_random_seed'):
+            return  # albumentations 1.x uses the global ``random`` module
+        pid = os.getpid()
+        if self._seeded_in != pid:
+            self.aug.set_random_seed(torch.initial_seed() % 2**32)
+            self._seeded_in = pid
 
     def __repr__(self) -> str:
         """print the basic information of the transform.
