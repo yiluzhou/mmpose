@@ -4,8 +4,12 @@ ARG CUDNN="9"
 
 FROM pytorch/pytorch:${PYTORCH}-cuda${CUDA}-cudnn${CUDNN}-devel
 
-# GitHub account and branch that hold the modernized OpenMMLab repositories
+# GitHub account and branches that hold the modernized OpenMMLab
+# repositories: MMPose, MMEngine and MMCV from optimize-2026, the others
+# (xtcocotools, MMDetection, MMPretrain) from modernize-2026
 ARG FORK="https://github.com/yiluzhou"
+ARG MMPOSE_BRANCH="optimize-2026"
+ARG OPT_BRANCH="optimize-2026"
 ARG BRANCH="modernize-2026"
 
 # GPUs to compile the mmcv operators for; CUDA 13 supports compute
@@ -25,9 +29,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git libglib2.0-
     && rm -rf /var/lib/apt/lists/*
 
 # Install MMPose and its OpenMMLab dependencies from source
-RUN git clone -b ${BRANCH} ${FORK}/mmpose.git /mmpose
+RUN git clone -b ${MMPOSE_BRANCH} ${FORK}/mmpose.git /mmpose
 WORKDIR /mmpose
-RUN FORK=${FORK} BRANCH=${BRANCH} bash .github/workflows/scripts/install_deps.sh \
+RUN FORK=${FORK} BRANCH=${BRANCH} OPT_BRANCH=${OPT_BRANCH} \
+    bash .github/workflows/scripts/install_deps.sh \
     && pip install --no-cache-dir --no-build-isolation -e . \
     && pip cache purge
 
