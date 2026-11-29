@@ -3,6 +3,7 @@
 We recommend that users follow our best practices to install MMPose. However, the whole process is highly customizable. See [Customize Installation](#customize-installation) section for more information.
 
 - [Installation](#installation)
+  - [Python 3.13+ and PyTorch 2.10+ (modernize-2026 branch)](#python-313-and-pytorch-210-modernize-2026-branch)
   - [Prerequisites](#prerequisites)
   - [Best Practices](#best-practices)
     - [Build MMPose from source](#build-mmpose-from-source)
@@ -18,6 +19,76 @@ We recommend that users follow our best practices to install MMPose. However, th
   - [Trouble shooting](#trouble-shooting)
 
 <!-- TOC -->
+
+## Python 3.13+ and PyTorch 2.10+ (modernize-2026 branch)
+
+The `modernize-2026` branch runs on Python 3.13 and 3.14, PyTorch 2.10 to
+2.15, CUDA 13, NumPy 2, OpenCV 5 and albumentations 1.3 or 2.x. The released
+MMEngine, MMCV, MMDetection, MMPretrain and xtcocotools packages do not
+support this stack, and MMCV publishes no wheels for it, so these are built
+from the matching `modernize-2026` branches. The sections further down
+describe the older stack and do not apply to this branch.
+
+Tested combinations (Linux, RTX 3090):
+
+| Python | PyTorch | torchvision | CUDA |
+| ------ | ------- | ----------- | ---- |
+| 3.13   | 2.15.0  | 0.29.2      | 13.4 |
+| 3.13   | 2.10.0  | 0.25.0      | 13.0 |
+| 3.14   | 2.15.0  | 0.29.2      | 13.4 |
+
+**Step 1.** Create an environment and install PyTorch for your CUDA version
+(see [pytorch.org](https://pytorch.org/get-started/locally/)):
+
+```shell
+conda create --name mmpose python=3.13 -y
+conda activate mmpose
+pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu134
+```
+
+**Step 2.** Point `CUDA_HOME` at a CUDA toolkit whose major and minor version
+match PyTorch's (`python -c "import torch; print(torch.version.cuda)"`). MMCV
+compiles its CUDA operators with it. To build for your GPU only, set its
+compute capability:
+
+```shell
+export CUDA_HOME=/usr/local/cuda-13.4
+export PATH=$CUDA_HOME/bin:$PATH
+export TORCH_CUDA_ARCH_LIST="8.6"   # RTX 30 series; 8.9 for RTX 40, 12.0 for RTX 50
+```
+
+Without a CUDA toolkit, MMCV builds CPU operators only (see
+[Install on CPU-only platforms](#install-on-cpu-only-platforms)).
+
+**Step 3.** Build and install the OpenMMLab dependencies. Building MMCV takes
+10 to 30 minutes.
+
+```shell
+pip install -U pip setuptools wheel ninja cython numpy opencv-python-headless
+pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
+FORCE_CUDA=1 pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
+pip install --no-build-isolation "xtcocotools @ git+https://github.com/yiluzhou/xtcocoapi.git@modernize-2026"
+pip install "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
+    "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
+```
+
+`.github/workflows/scripts/install_deps.sh` runs the same commands.
+
+**Step 4.** Install MMPose:
+
+```shell
+git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+cd mmpose
+pip install --no-build-isolation -v -e .
+pip install -r requirements/albu.txt   # optional: Albumentation transform
+```
+
+`--no-build-isolation` lets the install see the OpenCV package that is
+already present, so it does not add `opencv-python` next to
+`opencv-python-headless` (both write the same `cv2` files).
+
+**Step 5.** Check the installation as described in
+[Verify the installation](#verify-the-installation).
 
 ## Prerequisites
 
@@ -238,9 +309,11 @@ Note that within Jupyter, the exclamation mark `!` is used to call external exec
 We provide a [Dockerfile](https://github.com/open-mmlab/mmpose/blob/master/docker/Dockerfile) to build an image. Ensure that your [docker version](https://docs.docker.com/engine/install/) >=19.03.
 
 ```shell
-# build an image with PyTorch 1.8.0, CUDA 10.1, CUDNN 7.
-# If you prefer other versions, just modified the Dockerfile
+# build an image with PyTorch 2.15.0, CUDA 13.4 and cuDNN 9, with MMPose and
+# its dependencies built from the modernize-2026 branches
 docker build -t mmpose docker/
+# other versions: any pytorch/pytorch devel image with CUDA 13, for example
+docker build -t mmpose --build-arg PYTORCH=2.10.0 --build-arg CUDA=13.0 docker/
 ```
 
 **Important:** Make sure you've installed the [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html#docker).

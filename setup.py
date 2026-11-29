@@ -178,6 +178,25 @@ def add_mim_extension():
                 raise ValueError(f'Invalid mode {mode}')
 
 
+def get_install_requires():
+    """Runtime requirements, accepting any OpenCV distribution.
+
+    ``requirements/runtime.txt`` lists ``opencv-python``. If OpenCV is
+    already installed, for example as ``opencv-python-headless`` (which
+    mmcv prefers) or from conda, requiring ``opencv-python`` as well would
+    install a second copy into the same ``cv2`` directory. Like mmcv, keep the
+    requirement only when no OpenCV is importable. This needs
+    ``--no-build-isolation``, since an isolated build cannot see the
+    environment's packages.
+    """
+    requires = parse_requirements('requirements/runtime.txt')
+    try:
+        import cv2  # NOQA: F401
+    except ImportError:
+        return requires
+    return [r for r in requires if not r.startswith('opencv-python')]
+
+
 if __name__ == '__main__':
     add_mim_extension()
     setup(
@@ -200,11 +219,13 @@ if __name__ == '__main__':
             'Programming Language :: Python :: 3.7',
             'Programming Language :: Python :: 3.8',
             'Programming Language :: Python :: 3.9',
+            'Programming Language :: Python :: 3.13',
+            'Programming Language :: Python :: 3.14',
         ],
         url='https://github.com/open-mmlab/mmpose',
         license='Apache License 2.0',
         python_requires='>=3.7',
-        install_requires=parse_requirements('requirements/runtime.txt'),
+        install_requires=get_install_requires(),
         extras_require={
             'all': parse_requirements('requirements.txt'),
             'tests': parse_requirements('requirements/tests.txt'),

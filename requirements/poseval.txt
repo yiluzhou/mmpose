@@ -1,2 +1,2 @@
 poseval@git+https://github.com/svenkreiss/poseval.git
-shapely==1.8.4
+shapely>=2.0
