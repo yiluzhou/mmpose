@@ -1,6 +1,6 @@
 # Copyright (c) OpenMMLab. All rights reserved.
 import math
-from typing import Optional
+from typing import List, Optional
 
 import torch
 import torch.nn as nn
@@ -67,3 +67,23 @@ class ExpMomentumEMA(ExponentialMovingAverage):
         momentum = (1 - self.momentum) * math.exp(
             -float(1 + steps) / self.gamma) + self.momentum
         averaged_param.mul_(1 - momentum).add_(source_param, alpha=momentum)
+
+    def avg_func_foreach(self, averaged_params: List[Tensor],
+                         source_params: List[Tensor], steps: int) -> None:
+        """:meth:`avg_func` for all parameters at once, with multi-tensor
+        (``torch._foreach_*``) operations. The result is the same.
+
+        MMEngine versions that have ``avg_func_foreach`` call it once per
+        update instead of calling :meth:`avg_func` per parameter, which also
+        reads ``steps`` from the device only once instead of per parameter.
+
+        Args:
+            averaged_params (list[Tensor]): The averaged parameters.
+            source_params (list[Tensor]): The source parameters.
+            steps (int): The number of times the parameters have been
+                updated.
+        """
+        momentum = (1 - self.momentum) * math.exp(
+            -float(1 + steps) / self.gamma) + self.momentum
+        torch._foreach_mul_(averaged_params, 1 - momentum)
+        torch._foreach_add_(averaged_params, source_params, alpha=momentum)
