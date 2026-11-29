@@ -48,6 +48,12 @@ class PoseDataPreprocessor(ImgDataPreprocessor):
             when transferring data to device. Defaults to False.
         batch_augments: (list of dict, optional): Configs of augmentation
             transforms on batched data. Defaults to None.
+        channels_last (bool): Whether to return the batch inputs in the
+            ``torch.channels_last`` memory format. Convolutions then run in
+            NHWC layout, which is faster on tensor cores, especially with
+            mixed precision. The values do not change, but the convolution
+            kernels and so the rounding of the results can. Defaults to
+            False.
     """
 
     def __init__(self,
@@ -58,7 +64,8 @@ class PoseDataPreprocessor(ImgDataPreprocessor):
                  bgr_to_rgb: bool = False,
                  rgb_to_bgr: bool = False,
                  non_blocking: Optional[bool] = False,
-                 batch_augments: Optional[List[dict]] = None):
+                 batch_augments: Optional[List[dict]] = None,
+                 channels_last: bool = False):
         super().__init__(
             mean=mean,
             std=std,
@@ -73,6 +80,7 @@ class PoseDataPreprocessor(ImgDataPreprocessor):
                 [MODELS.build(aug) for aug in batch_augments])
         else:
             self.batch_augments = None
+        self.channels_last = channels_last
 
     def forward(self, data: dict, training: bool = False) -> dict:
         """Perform normalization, padding and bgr2rgb conversion based on
@@ -101,6 +109,9 @@ class PoseDataPreprocessor(ImgDataPreprocessor):
         if training and self.batch_augments is not None:
             for batch_aug in self.batch_augments:
                 inputs, data_samples = batch_aug(inputs, data_samples)
+
+        if self.channels_last and inputs.dim() == 4:
+            inputs = inputs.contiguous(memory_format=torch.channels_last)
 
         return {'inputs': inputs, 'data_samples': data_samples}
 

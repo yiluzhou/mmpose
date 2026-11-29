@@ -2,11 +2,31 @@
 import argparse
 import os
 import os.path as osp
+import sys
 
 import mmengine
 from mmengine.config import Config, DictAction
 from mmengine.hooks import Hook
 from mmengine.runner import Runner
+
+
+def use_expandable_segments():
+    """Let PyTorch's CUDA allocator grow and shrink its memory segments.
+
+    By default the allocator keeps blocks cut from fixed segments, which
+    fragments memory when input sizes change from batch to batch (bottom-up and
+    one-stage models with random resizing): RTMO-s reserved 34 GB for 23 GB of
+    tensors. Expandable segments keep the reserved memory close to what is
+    allocated. Values in ``PYTORCH_CUDA_ALLOC_CONF`` or ``PYTORCH_ALLOC_CONF``
+    take precedence. The setting is read when CUDA memory is first allocated,
+    so this must run before that. Expandable segments are only available on
+    Linux.
+    """
+    names = ('PYTORCH_CUDA_ALLOC_CONF', 'PYTORCH_ALLOC_CONF',
+             'PYTORCH_HIP_ALLOC_CONF')
+    if sys.platform.startswith('linux') and not any(n in os.environ
+                                                    for n in names):
+        os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
 
 
 def parse_args():
@@ -139,6 +159,7 @@ def merge_args(cfg, args):
 
 
 def main():
+    use_expandable_segments()
     args = parse_args()
 
     # load config

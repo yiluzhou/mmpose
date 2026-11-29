@@ -133,3 +133,23 @@ class TestPoseDataPreprocessor(TestCase):
         }
         batch_inputs = processor(packed_inputs, training=False)['inputs']
         self.assertEqual(batch_inputs.shape, (2, 3, 128, 128))
+
+    def test_channels_last(self):
+        kwargs = dict(
+            mean=[123.675, 116.28, 103.53],
+            std=[58.395, 57.12, 57.375],
+            bgr_to_rgb=True)
+        data = {
+            'inputs': [
+                torch.randint(0, 256, (3, 64, 48), dtype=torch.uint8),
+                torch.randint(0, 256, (3, 64, 48), dtype=torch.uint8)
+            ],
+            'data_samples': [PoseDataSample(),
+                             PoseDataSample()]
+        }
+        ref = PoseDataPreprocessor(**kwargs)(dict(data))['inputs']
+        out = PoseDataPreprocessor(
+            channels_last=True, **kwargs)(dict(data))['inputs']
+        self.assertTrue(ref.is_contiguous())
+        self.assertTrue(out.is_contiguous(memory_format=torch.channels_last))
+        self.assertTrue(torch.equal(out, ref))
