@@ -599,11 +599,11 @@ def adapt_albumentations_args(obj_type: str, args: dict) -> dict:
         return args
     args = dict(args)
     if obj_type == 'CoarseDropout' and not args.keys().isdisjoint(
-            ('max_holes', 'min_holes', 'max_height', 'min_height',
-             'max_width', 'min_width', 'fill_value', 'mask_fill_value')):
+        ('max_holes', 'min_holes', 'max_height', 'min_height', 'max_width',
+         'min_width', 'fill_value', 'mask_fill_value')):
         # 1.x defaults: max_holes=8, max_height=8, max_width=8 (pixels)
-        args['num_holes_range'] = _legacy_range(args, 'min_holes',
-                                                'max_holes', 8)
+        args['num_holes_range'] = _legacy_range(args, 'min_holes', 'max_holes',
+                                                8)
         args['hole_height_range'] = _legacy_range(args, 'min_height',
                                                   'max_height', 8)
         args['hole_width_range'] = _legacy_range(args, 'min_width',

@@ -46,9 +46,10 @@ conda activate mmpose
 pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu134
 ```
 
-**Step 2.** Point `CUDA_HOME` at a CUDA toolkit whose major and minor version
-match PyTorch's (`python -c "import torch; print(torch.version.cuda)"`). MMCV
-compiles its CUDA operators with it. To build for your GPU only, set its
+**Step 2.** Point `CUDA_HOME` at a CUDA 13 toolkit, the same major version as
+PyTorch's (`python -c "import torch; print(torch.version.cuda)"`); a newer
+minor version also works (tested: toolkit 13.5 with PyTorch built for 13.4).
+MMCV compiles its CUDA operators with it. To build for your GPU only, set its
 compute capability:
 
 ```shell

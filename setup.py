@@ -181,13 +181,12 @@ def add_mim_extension():
 def get_install_requires():
     """Runtime requirements, accepting any OpenCV distribution.
 
-    ``requirements/runtime.txt`` lists ``opencv-python``. If OpenCV is
-    already installed, for example as ``opencv-python-headless`` (which
-    mmcv prefers) or from conda, requiring ``opencv-python`` as well would
-    install a second copy into the same ``cv2`` directory. Like mmcv, keep the
-    requirement only when no OpenCV is importable. This needs
-    ``--no-build-isolation``, since an isolated build cannot see the
-    environment's packages.
+    ``requirements/runtime.txt`` lists ``opencv-python``. If OpenCV is already
+    installed, for example as ``opencv-python-headless`` (which mmcv prefers)
+    or from conda, requiring ``opencv-python`` as well would install a second
+    copy into the same ``cv2`` directory. Like mmcv, keep the requirement only
+    when no OpenCV is importable. This needs ``--no-build-isolation``, since an
+    isolated build cannot see the environment's packages.
     """
     requires = parse_requirements('requirements/runtime.txt')
     try:
