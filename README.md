@@ -148,9 +148,12 @@ If your algorithm has not been migrated, you can continue to use the [0.x branch
 
 ## Installation
 
-The `modernize-2026` branch runs on Python 3.13+, PyTorch 2.10+ and CUDA 13.
+The `optimize-2026` branch runs on Python 3.13+, PyTorch 2.10+ and CUDA 13.
+It trains 1.1 to 2.6 times faster than `modernize-2026` with the same
+results, and has options for mixed precision and lower GPU memory (see
+[Training speed and memory](docs/en/user_guides/train_and_test.md#training-speed-and-memory)).
 Step-by-step instructions for a Conda environment, a uv environment and
-Docker are in [docs/en/installation.md](docs/en/installation.md#python-313-and-pytorch-210-modernize-2026-branch).
+Docker are in [docs/en/installation.md](docs/en/installation.md#python-313-and-pytorch-210-optimize-2026-branch).
 
 For the older stack, please refer to [installation.md](https://mmpose.readthedocs.io/en/latest/installation.html) for more detailed installation and dataset preparation.
 

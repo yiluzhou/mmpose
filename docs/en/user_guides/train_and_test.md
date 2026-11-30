@@ -26,6 +26,8 @@ CUDA_VISIBLE_DEVICES=-1 python tools/train.py ${CONFIG_FILE} [ARGS]
 | `--work-dir WORK_DIR`                 | The target folder to save logs and checkpoints. Defaults to a folder with the same name as the config file under `./work_dirs`.                                     |
 | `--resume [RESUME]`                   | Resume training. If specify a path, resume from it, while if not specify, try to auto resume from the latest checkpoint.                                            |
 | `--amp`                               | Enable automatic-mixed-precision training.                                                                                                                          |
+| `--amp-dtype {float16,bfloat16}`      | Data type of the mixed-precision training enabled by `--amp`. Defaults to `float16`. `bfloat16` needs an Ampere (RTX 30 series, A100) or newer GPU.                 |
+| `--channels-last`                     | Feed the model channels-last (NHWC) images, which makes convolutions faster on tensor cores, especially with `--amp`. See [Training speed and memory](#training-speed-and-memory). |
 | `--no-validate`                       | **Not suggested**. Disable checkpoint evaluation during training.                                                                                                   |
 | `--auto-scale-lr`                     | Automatically rescale the learning rate according to the actual batch size and the original batch size.                                                             |
 | `--cfg-options CFG_OPTIONS`           | Override some settings in the used config, the key-value pair in xxx=yyy format will be merged into the config file. If the value to be overwritten is a list, it should be of the form of either `key="[a,b]"` or `key=a,b`. The argument also allows nested list/tuple values, e.g. `key="[(a,b),(c,d)]"`. Note that quotation marks are necessary and that **no white space is allowed**. |
@@ -191,6 +193,138 @@ Specific examples are as follows:
 ```shell
 python tools/train.py configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_res50_8xb64-210e_coco-256x192.py  --amp
 ```
+
+`--amp` computes in float16 and scales the loss to keep small gradients from
+underflowing. On Ampere and newer GPUs, `--amp --amp-dtype bfloat16` computes
+in bfloat16 instead, which has the range of float32 and is less likely to
+overflow. See [Training speed and memory](#training-speed-and-memory) for
+measured speed, memory and accuracy.
+
+## Training speed and memory
+
+The `optimize-2026` branch changes how MMPose, MMEngine and MMCV move data and
+update weights during training, but not what is trained: models, configs and
+the computed losses stay the same. The changes are on by default and need no
+config change; a few more options trade exactness for speed or memory.
+
+### What is faster by default
+
+| Change                                                                                                                       | Where                                             |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Data loader workers send each batch as one shared-memory buffer per data type, not one per tensor                            | MMEngine `pseudo_collate`                         |
+| Batches are copied to the GPU in a few large transfers, and data samples are copied without re-running their field checks    | MMEngine `BaseDataPreprocessor`                   |
+| Images of one size are normalized as one batch                                                                               | MMEngine `ImgDataPreprocessor`                    |
+| Parameter groups with equal settings are stepped together (SGD, Adam, AdamW), which matters for configs with `paramwise_cfg` | MMEngine `OptimWrapper`                           |
+| EMA weights are updated with a few multi-tensor operations                                                                   | MMEngine averaged models, MMPose `ExpMomentumEMA` |
+| The logged training accuracy is computed from heatmap and SimCC maxima found on the GPU                                      | MMPose heads                                      |
+| `Swish` uses PyTorch's fused SiLU kernel                                                                                     | MMCV                                              |
+| The CUDA memory allocator uses expandable segments, so reserved memory stays close to what is used                           | `tools/train.py`, `tools/test.py`                 |
+
+All of these except the `Swish` kernel give bit-identical training. With
+deterministic cuDNN and deterministic algorithms, one epoch of ResNet-50,
+HRNet-w32, RTMPose-m, RTMO-s, ViTPose-B and DEKR, and a 10-epoch RTMO-s
+fine-tune with validation, give the same loss values at every iteration, the
+same final weights (and EMA weights) and the same validation AP as the
+`modernize-2026` code. (DEKR was compared with the learning rate set to 0,
+because the backward pass of MMCV's deformable convolution is not
+deterministic.) The fused `Swish` computes the same function,
+`x * sigmoid(x)`, and agrees with the previous two-step computation to
+floating point rounding; it keeps one tensor less for the backward pass,
+which lowers the memory of RTMO and YOLOX-Pose.
+
+Training speed in seconds per iteration on one RTX 3090 (WSL2), with the
+configs' batch sizes, 8 data loader workers and float32:
+
+| Model (batch size)              | `modernize-2026` | `optimize-2026` | Speed-up | Peak memory     |
+| ------------------------------- | ---------------- | --------------- | -------- | --------------- |
+| ResNet-50 heatmap, 256x192 (64) | 0.360 s          | 0.202 s         | 1.79x    | 6.3 GB, same    |
+| HRNet-w32 heatmap, 256x192 (64) | 0.539 s          | 0.379 s         | 1.42x    | 9.4 GB, same    |
+| RTMPose-m, 256x192 (256)        | 1.686 s          | 0.652 s         | 2.59x    | 16.9 GB, same   |
+| RTMO-s, 640x640 (32)            | 2.836 s (\*)     | 0.791 s         | 3.58x    | 22.5 -> 18.8 GB |
+| ViTPose-B, 256x192 (64)         | 0.666 s          | 0.504 s         | 1.32x    | 8.7 GB, same    |
+| DEKR HRNet-w32, 512x512 (10)    | 0.611 s          | 0.546 s         | 1.12x    | 11.8 GB, same   |
+
+(\*) With the default allocator, RTMO-s reserved 34 GB on the 24 GB GPU,
+which WSL2 serves from system memory; with expandable segments alone the
+`modernize-2026` code takes 0.969 s per iteration.
+
+The GPU was busy 47-69 % of the time with `modernize-2026` and 83-93 % with
+`optimize-2026` for the ResNet, HRNet and ViTPose models, and 25 -> 57 % for
+RTMPose-m. RTMPose-m still waits about 0.2 s per iteration for its data
+loader (its augmentations for 256 samples need more than 8 workers), and
+RTMO-s keeps the GPU busy only about a third of the time: its SimOTA target
+assignment handles one image at a time with many small GPU operations.
+
+To use your own allocator settings, set `PYTORCH_CUDA_ALLOC_CONF` before
+starting `tools/train.py`; the tools then leave it as it is. On WSL2 this
+matters for jobs that need more memory than the GPU has: the default
+allocator then spills into system memory, which works but is very slow,
+while with expandable segments the job stops with an out-of-memory error.
+To get the spilling back, start training with
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False`.
+
+### Faster options
+
+These options change the arithmetic or trade speed for memory, so they are
+off by default:
+
+| Option                                       | Effect                                                                                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--amp`                                      | Mixed precision with float16 and dynamic loss scaling.                                                                                                       |
+| `--amp --channels-last`                      | Also feeds the model channels-last (NHWC) images, so convolutions run in the layout tensor cores prefer.                                                     |
+| `--amp --amp-dtype bfloat16 --channels-last` | bfloat16 instead of float16; needs an Ampere (RTX 30 series, A100) or newer GPU. Not for DEKR, whose MMCV deformable convolution has no bfloat16 kernel.     |
+| `--cfg-options model.backbone.with_cp=True`  | Activation checkpointing for backbones that support it (ResNet, HRNet and others): recomputes activations in the backward pass instead of keeping them. Batch-norm statistics are updated twice per step. |
+| `--cfg-options env_cfg.cudnn_benchmark=True` | Lets cuDNN pick the fastest convolution algorithms; only worth it when the input size never changes.                                                         |
+
+Measured on the same setup, relative to the default float32 training of this
+branch:
+
+| Model                      | `--amp`    | `--amp --channels-last` | bfloat16, channels-last | `with_cp`  | `cudnn_benchmark` |
+| -------------------------- | ---------- | ----------------------- | ----------------------- | ---------- | ----------------- |
+| ResNet-50 heatmap, 256x192 | 1.65x, 55% | 1.84x, 55%              | 1.75x, 55%              | 0.90x, 49% | 1.11x             |
+| HRNet-w32 heatmap, 256x192 | 1.27x, 53% | 1.46x, 53%              | 1.45x, 53%              | 0.93x, 40% | 1.14x             |
+| RTMPose-m, 256x192         | 1.22x, 50% | 1.38x, 50%              | 1.32x, 50%              | -          | 0.80x             |
+| RTMO-s, 640x640            | 1.29x, 56% | 1.25x, 56%              | 1.30x, 56%              | -          | -                 |
+| ViTPose-B, 256x192         | 2.27x, 63% | 2.35x, 63%              | 2.36x, 63%              | -          | 1.03x             |
+| DEKR HRNet-w32, 512x512    | 1.27x, 54% | 1.32x, 54%              | not supported           | 0.97x, 60% | -                 |
+
+Each cell gives the speed-up and the peak memory relative to the default
+float32 training. `cudnn_benchmark` slows RTMPose-m down, and made RTMO-s,
+whose input size changes every iteration, about four times slower.
+
+Accuracy of the options, from the training jobs used to test this branch
+(final metric, mean and standard deviation over the seeds; AUC for the animal
+datasets, AP for the small COCO subsets). The last column gives the minutes
+per job with `modernize-2026` and with `--amp --channels-last` on this branch:
+
+| Job (seeds)                      | `modernize-2026`, float32 | `--amp --channels-last` | bfloat16, channels-last | Minutes  |
+| -------------------------------- | ------------------------- | ----------------------- | ----------------------- | -------- |
+| ResNet-50 on locust, AUC (3)     | 0.9307 ± 0.0002           | 0.9307 ± 0.0005         | 0.9305 ± 0.0002         | 11 -> 4  |
+| ResNet-50 on zebra, AUC (3)      | 0.9217 ± 0.0008           | 0.9218 ± 0.0011         | -                       | 13 -> 4  |
+| RTMPose-t, AP (2) (\*\*)         | 0.5676 ± 0.0021           | 0.5664 ± 0.0001         | 0.5653 ± 0.0025         | 23 -> 6  |
+| RTMO-s fine-tune, AP (2)         | 0.5557 ± 0.0069           | 0.5495 ± 0.0073         | 0.5463 ± 0.0052         | 30 -> 8  |
+| ViTPose-S, AP (2)                | 0.4954 ± 0.0022           | 0.4970 ± 0.0022         | -                       | 16 -> 7  |
+| DEKR HRNet-w32 fine-tune, AP (2) | 0.6886 ± 0.0014           | 0.6879 ± 0.0002         | not supported           | 18 -> 15 |
+| HRNetV2-W18 on locust, AUC (3)   | 0.9341 ± 0.0004           | 0.9341 ± 0.0001         | -                       | 14 -> 10 |
+
+(\*\*) The RTMPose-t config already enables float16 mixed precision, so its
+`modernize-2026` result is in float16 too.
+
+All results lie within the spread of the `modernize-2026` runs (three
+standard deviations, at least 0.5 AP or 0.01 AUC). With the default
+settings, the same jobs train as with `modernize-2026` (bit-identical with
+deterministic settings, see above): RTMPose-t reached 0.5685 ± 0.0015 AP in
+7 minutes instead of 23, and RTMO-s 0.5499 ± 0.0059 AP (4 seeds) in 9
+minutes instead of 30.
+
+### Other tips
+
+- Many configs use few data loader workers (for example 2 for the ResNet
+  top-down configs). If `data_time` is a large part of `time` in the training
+  log, raise `train_dataloader.num_workers`.
+- With `randomness.seed` set, training with `Albumentation` is now
+  reproducible: the transform seeds the albumentations 2 random generator in
+  each data loader worker from the worker's seed.
 
 ## Set the random seed
 

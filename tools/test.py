@@ -20,7 +20,10 @@ def use_expandable_segments():
     allocated. Values in ``PYTORCH_CUDA_ALLOC_CONF`` or ``PYTORCH_ALLOC_CONF``
     take precedence. The setting is read when CUDA memory is first allocated,
     so this must run before that. Expandable segments are only available on
-    Linux.
+    Linux. On WSL2 a job that needs more memory than the GPU has then fails
+    with an out-of-memory error instead of spilling slowly into system
+    memory; ``PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False`` restores
+    the default allocator.
     """
     names = ('PYTORCH_CUDA_ALLOC_CONF', 'PYTORCH_ALLOC_CONF',
              'PYTORCH_HIP_ALLOC_CONF')

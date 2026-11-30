@@ -3,7 +3,7 @@
 We recommend that users follow our best practices to install MMPose. However, the whole process is highly customizable. See [Customize Installation](#customize-installation) section for more information.
 
 - [Installation](#installation)
-  - [Python 3.13+ and PyTorch 2.10+ (modernize-2026 branch)](#python-313-and-pytorch-210-modernize-2026-branch)
+  - [Python 3.13+ and PyTorch 2.10+ (optimize-2026 branch)](#python-313-and-pytorch-210-optimize-2026-branch)
     - [Before you start](#before-you-start)
     - [Option A: Conda environment](#option-a-conda-environment)
     - [Option B: uv environment](#option-b-uv-environment)
@@ -27,14 +27,19 @@ We recommend that users follow our best practices to install MMPose. However, th
 
 <!-- TOC -->
 
-## Python 3.13+ and PyTorch 2.10+ (modernize-2026 branch)
+## Python 3.13+ and PyTorch 2.10+ (optimize-2026 branch)
 
-The `modernize-2026` branch runs on Python 3.13 and 3.14, PyTorch 2.10 to
-2.15, CUDA 13, NumPy 2, OpenCV 5 and albumentations 1.3 or 2.x. The released
-MMEngine, MMCV, MMDetection, MMPretrain and xtcocotools packages do not
-support this stack, and MMCV publishes no wheels for it, so these are built
-from the matching `modernize-2026` branches. The sections further down
-describe the older stack and do not apply to this branch.
+The `optimize-2026` branch is the `modernize-2026` branch plus changes that
+make training faster and use less GPU memory (see
+[Training speed and memory](./user_guides/train_and_test.md#training-speed-and-memory)).
+It runs on Python 3.13 and 3.14, PyTorch 2.10 to 2.15, CUDA 13, NumPy 2,
+OpenCV 5 and albumentations 1.3 or 2.x. The released MMEngine, MMCV,
+MMDetection, MMPretrain and xtcocotools packages do not support this stack,
+and MMCV publishes no wheels for it, so these are built from source: MMEngine
+and MMCV from their `optimize-2026` branches, which hold their part of the
+training changes, and MMDetection, MMPretrain and xtcocotools from their
+`modernize-2026` branches. The sections further down describe the older stack
+and do not apply to this branch.
 
 Tested combinations (Linux, RTX 3090):
 
@@ -154,8 +159,8 @@ export TORCH_CUDA_ARCH_LIST="8.6"   # your GPU
 export MAX_JOBS=8                    # parallel compile jobs; lower it if memory runs out
 
 pip install -U pip setuptools wheel ninja cython numpy opencv-python-headless
-pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
-FORCE_CUDA=1 pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
+pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@optimize-2026"
+FORCE_CUDA=1 pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@optimize-2026"
 pip install --no-build-isolation "xtcocotools @ git+https://github.com/yiluzhou/xtcocoapi.git@modernize-2026"
 pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
     "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
@@ -171,7 +176,7 @@ need either.
 **Step A5.** Install MMPose from source:
 
 ```shell
-git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
 cd mmpose
 pip install --no-build-isolation -v -e .
 pip install -r requirements/albu.txt   # optional: Albumentation transform
@@ -212,7 +217,7 @@ nvcc --version
 Python 3.13 if it is not installed.
 
 ```shell
-git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
 cd mmpose
 uv venv --python 3.13
 source .venv/bin/activate
@@ -236,8 +241,8 @@ export TORCH_CUDA_ARCH_LIST="8.6"   # your GPU
 export MAX_JOBS=8                    # parallel compile jobs; lower it if memory runs out
 
 uv pip install setuptools wheel ninja cython numpy opencv-python-headless
-uv pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@modernize-2026"
-FORCE_CUDA=1 uv pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@modernize-2026"
+uv pip install "mmengine @ git+https://github.com/yiluzhou/mmengine.git@optimize-2026"
+FORCE_CUDA=1 uv pip install --no-build-isolation -v "mmcv @ git+https://github.com/yiluzhou/mmcv.git@optimize-2026"
 uv pip install --no-build-isolation "xtcocotools @ git+https://github.com/yiluzhou/xtcocoapi.git@modernize-2026"
 uv pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmdetection.git@modernize-2026" \
     "mmpretrain @ git+https://github.com/yiluzhou/mmpretrain.git@modernize-2026"
@@ -285,24 +290,27 @@ docker run --rm --gpus all ubuntu nvidia-smi -L
 
 It should list your GPU. If it fails with `could not select device driver ""`, the toolkit is not installed or Docker was not restarted.
 
-**Step C2.** Build the image. The [Dockerfile](https://github.com/yiluzhou/mmpose/blob/modernize-2026/docker/Dockerfile) starts
+**Step C2.** Build the image. The [Dockerfile](https://github.com/yiluzhou/mmpose/blob/optimize-2026/docker/Dockerfile) starts
 from the official PyTorch image (PyTorch 2.15.0, CUDA 13.4, cuDNN 9, Python
-3.12), clones the `modernize-2026` branches and builds everything inside the
+3.12), clones the branches named above and builds everything inside the
 image, so a local MMPose clone is only needed for the Dockerfile itself:
 
 ```shell
-git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
 cd mmpose
 docker build -t mmpose --build-arg TORCH_CUDA_ARCH_LIST=8.6 docker/
 ```
 
 Build arguments, each passed as `--build-arg NAME=value`:
 
-| Argument               | Default                                         | Meaning                                                                                            |
-| ---------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `TORCH_CUDA_ARCH_LIST` | `7.5 8.0 8.6 8.9 9.0 10.0 12.0+PTX`             | GPUs to compile for. One value builds much faster; the default runs on every CUDA 13 GPU.          |
-| `PYTORCH`, `CUDA`      | `2.15.0`, `13.4`                                | Base image `pytorch/pytorch:${PYTORCH}-cuda${CUDA}-cudnn9-devel`, for example `2.10.0` and `13.0`. |
-| `FORK`, `BRANCH`       | `https://github.com/yiluzhou`, `modernize-2026` | Where the MMPose and OpenMMLab repositories are cloned from.                                       |
+| Argument               | Default                             | Meaning                                                                                            |
+| ---------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `TORCH_CUDA_ARCH_LIST` | `7.5 8.0 8.6 8.9 9.0 10.0 12.0+PTX` | GPUs to compile for. One value builds much faster; the default runs on every CUDA 13 GPU.          |
+| `PYTORCH`, `CUDA`      | `2.15.0`, `13.4`                    | Base image `pytorch/pytorch:${PYTORCH}-cuda${CUDA}-cudnn9-devel`, for example `2.10.0` and `13.0`. |
+| `FORK`                 | `https://github.com/yiluzhou`       | Where the MMPose and OpenMMLab repositories are cloned from.                                       |
+| `MMPOSE_BRANCH`        | `optimize-2026`                     | Branch of MMPose.                                                                                  |
+| `OPT_BRANCH`           | `optimize-2026`                     | Branch of MMEngine and MMCV.                                                                       |
+| `BRANCH`               | `modernize-2026`                    | Branch of xtcocotools, MMDetection and MMPretrain.                                                 |
 
 The image is built from the branches on GitHub, not from your local files;
 rebuild with `--no-cache` to pick up new commits.
@@ -620,7 +628,7 @@ Note that within Jupyter, the exclamation mark `!` is used to call external exec
 ### Using MMPose with Docker
 
 See [Option C: Docker](#option-c-docker) above for building and running the
-image of the `modernize-2026` branch.
+image of the `optimize-2026` branch.
 
 ## Trouble shooting
 
