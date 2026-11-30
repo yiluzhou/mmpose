@@ -317,6 +317,34 @@ deterministic settings, see above): RTMPose-t reached 0.5685 ± 0.0015 AP in
 7 minutes instead of 23, and RTMO-s 0.5499 ± 0.0059 AP (4 seeds) in 9
 minutes instead of 30.
 
+### Which options to use
+
+| Your situation                                                   | Use                                                                   |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| You need results that match earlier float32 runs exactly         | No extra option. The defaults are already faster.                     |
+| You want the fastest training on an RTX 20 series or newer GPU   | `--amp --channels-last`                                               |
+| Float16 training gives `nan` losses                              | `--amp --amp-dtype bfloat16 --channels-last` (RTX 30 series or newer) |
+| The batch does not fit in GPU memory                             | `--amp --channels-last` first; then add `model.backbone.with_cp=True` |
+| The input size is fixed (top-down models) and you train for long | Try `--cfg-options env_cfg.cudnn_benchmark=True` and compare `time`   |
+| The model uses deformable convolution (DEKR)                     | `--amp --channels-last`; bfloat16 is not supported                    |
+
+For example:
+
+```shell
+# fastest; accuracy within the run-to-run spread of float32 training
+python tools/train.py ${CONFIG_FILE} --amp --channels-last
+
+# same, but with bfloat16 on Ampere or newer GPUs
+python tools/train.py ${CONFIG_FILE} --amp --amp-dtype bfloat16 --channels-last
+
+# least memory, for backbones that support activation checkpointing
+python tools/train.py ${CONFIG_FILE} --amp --channels-last \
+    --cfg-options model.backbone.with_cp=True
+```
+
+Check the first few hundred iterations of a new setup: if the loss becomes
+`nan` with `--amp`, switch to bfloat16 or to float32.
+
 ### Other tips
 
 - Many configs use few data loader workers (for example 2 for the ResNet
