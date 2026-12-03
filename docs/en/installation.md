@@ -173,14 +173,18 @@ need either.
 ```shell
 git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
 cd mmpose
-pip install --no-build-isolation -v -e .
+pip install --no-build-isolation -v -e . --config-settings editable_mode=compat
 pip install -r requirements/albu.txt   # optional: Albumentation transform
 ```
 
-`-e` installs MMPose in editable mode, so changes to the code take effect
-without reinstalling. `--no-build-isolation` lets the install see the
-OpenCV package that is already present, so it does not add `opencv-python`
-next to `opencv-python-headless` (both write the same `cv2` files).
+`-e` installs MMPose in editable mode: Python loads MMPose from this
+folder, so changes to the code take effect without reinstalling (see
+[Edit MMPose and train from your own folder](#edit-mmpose-and-train-from-your-own-folder)).
+`--config-settings editable_mode=compat` makes this work from any folder,
+including the folder that contains the clone. `--no-build-isolation` lets
+the install see the OpenCV package that is already present, so it does not
+add `opencv-python` next to `opencv-python-headless` (both write the same
+`cv2` files).
 
 Then [verify the installation](#check-the-installation). When you open a new
 terminal later, `conda activate mmpose` is all that is needed; `CUDA_HOME`
@@ -246,9 +250,12 @@ uv pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmd
 **Step B6.** Install MMPose from the cloned folder:
 
 ```shell
-uv pip install --no-build-isolation -e .
+uv pip install --no-build-isolation -e . --config-settings editable_mode=compat
 uv pip install -r requirements/albu.txt   # optional: Albumentation transform
 ```
+
+As in Step A5, this is an editable install: changes to the code in this
+folder take effect without reinstalling.
 
 Then [verify the installation](#check-the-installation). Later, run
 `source .venv/bin/activate` in the `mmpose` folder to use the environment.
@@ -376,6 +383,117 @@ python -m pytest tests/
 
 All tests should pass, apart from a few that are skipped (such as the
 `openmim` one).
+
+### Edit MMPose and train from your own folder
+
+To change MMPose itself (add a data augmentation, a model, a loss) and train
+with your changes, keep a clone of MMPose, for example in your project
+folder, and install it in editable mode. Python then loads MMPose from the
+clone, so every change to its code takes effect the next time you start
+training; there is nothing to reinstall. Only MMPose needs to be installed
+this way; MMEngine, MMCV and the other dependencies stay as installed above.
+
+```text
+my_project/
+├── mmpose/            # your clone of MMPose, edited as you like
+├── my_config.py       # your configs
+└── data/              # your datasets (or a link to them)
+```
+
+**1. Install the clone in editable mode.** Steps A5 and B6 above already
+do this for the clone they create. For a clone in another place, activate
+the environment and install it from there:
+
+```shell
+cd my_project
+git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
+# in a uv environment:
+# uv pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
+```
+
+This replaces any MMPose installed in the environment before, editable or
+not. An environment holds one MMPose: to work on two clones at the same
+time, use one environment for each. Check which copy Python loads:
+
+```shell
+python -c "import mmpose; print(mmpose.__file__)"
+# /home/me/my_project/mmpose/mmpose/__init__.py
+```
+
+`--config-settings editable_mode=compat` puts the clone's folder on Python's
+path. Without it, the editable install still works, except when Python runs
+in the folder that contains the clone (`my_project` above): there the
+`mmpose` folder of the clone hides the installed package, and
+`mmpose.__file__` prints `None`.
+
+**2. Change the code.** Edits to existing files take effect directly. A new
+module has to be imported somewhere so that its classes are registered,
+usually in the `__init__.py` of its folder. For example, a new
+transform in `mmpose/mmpose/datasets/transforms/my_transforms.py`:
+
+```python
+from mmcv.transforms import BaseTransform
+
+from mmpose.registry import TRANSFORMS
+
+
+@TRANSFORMS.register_module()
+class MyTransform(BaseTransform):
+
+    def transform(self, results):
+        ...
+        return results
+```
+
+and in `mmpose/mmpose/datasets/transforms/__init__.py`, add
+`from .my_transforms import MyTransform` and `'MyTransform'` to `__all__`.
+Configs can then use `dict(type='MyTransform')`. Without the import,
+training fails with a `KeyError` saying that `MyTransform` is not in the
+transform registry.
+
+**3. Train.** Run the clone's tools from your folder:
+
+```shell
+cd my_project
+python mmpose/tools/train.py my_config.py
+# or with the full path, from any folder:
+python /home/me/my_project/mmpose/tools/train.py my_config.py
+```
+
+- `_base_` paths in a config are relative to the config file, so
+  `my_project/my_config.py` can start from a config of the clone:
+  `_base_ = ['mmpose/configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_coco-256x192.py']`.
+- Dataset paths such as `data_root='data/coco/'`, and the default output
+  folder `work_dirs/<config name>`, are relative to the folder you run the
+  command in (`my_project` above), not to the clone.
+- Running `python /path/to/mmpose/tools/train.py` does not by itself make
+  Python use that clone: Python loads the MMPose that is installed in the
+  environment. If MMPose was installed without `-e` (for example from a
+  `git+https://` URL), your changes are ignored until you install the
+  clone as in step 1.
+
+Reinstall (step 1 again) only after moving or renaming the clone's folder
+or changing `setup.py` or the `requirements/` files; `git pull` and
+switching branches need no reinstall.
+
+**Docker.** The image installs MMPose in editable mode from `/mmpose`.
+Mount your clone over it, and the container uses your code:
+
+```shell
+docker run --gpus all --shm-size=8g -it \
+    -v /path/to/my_project/mmpose:/mmpose \
+    -v /path/to/datasets:/mmpose/data \
+    -v /path/to/my_project:/project \
+    mmpose
+# inside the container
+python tools/train.py /project/my_config.py --work-dir /project/work_dirs/my_config
+```
+
+Training works with that alone. The inferencer's model aliases (such as
+`MMPoseInferencer('human')`) also need the links that the install creates in
+the clone; run `pip install --no-deps --no-build-isolation -e .` once in the
+container to make them. The links then belong to `root` on the host.
 
 ### CPU only
 
