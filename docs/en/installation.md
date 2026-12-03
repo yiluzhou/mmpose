@@ -414,7 +414,7 @@ the environment and install it from there:
 
 ```shell
 cd my_project
-git clone -b modernize-2026 https://github.com/yiluzhou/mmpose.git
+git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
 pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
 # in a uv environment:
 # uv pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
