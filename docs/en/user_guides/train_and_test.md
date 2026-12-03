@@ -124,41 +124,105 @@ Here are the environment variables that can be used to configure the slurm job.
 
 ## Resume training
 
-Resume training means to continue training from the state saved from one of the previous trainings, where the state includes the model weights, the state of the optimizer and the optimizer parameter adjustment strategy.
+If training stops before the end (Ctrl+C, a crash, a reboot, a full disk),
+resume it from the last checkpoint instead of starting again. Resuming
+restores everything the checkpoint holds: the model weights (and the EMA
+weights of configs that use EMA), the optimizer state, the learning-rate
+schedule, the loss scale of mixed-precision training, the epoch and
+iteration, the best validation score so far, and the random seed. Training
+continues with the epoch after the checkpoint; the epoch that was
+interrupted is trained again from its start.
 
 ### Automatically resume training
 
-Users can add `--resume` to the end of the training command to resume training. The program will automatically load the latest weight file from `work_dirs` to resume training. If there is a latest `checkpoint` in `work_dirs` (e.g. the training was interrupted during the previous training), the training will be resumed from the `checkpoint`. Otherwise (e.g. the previous training did not save `checkpoint` in time or a new training task was started), the training will be restarted.
-
-Here is an example of resuming training:
+Run the same command again with `--resume` added:
 
 ```shell
 python tools/train.py configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_res50_8xb64-210e_coco-256x192.py --resume
 ```
 
-### Specify the checkpoint to resume training
+MMPose looks in the work directory for the file `last_checkpoint`, which
+names the newest checkpoint, and resumes from it. If there is no checkpoint
+yet, training starts from the beginning. The work directory has to be the
+same as before: pass the same `--work-dir`, or run the command from the
+same folder, because the default `work_dirs/<config name>` is relative to
+the current folder.
 
-You can also specify the `checkpoint` path for `--resume`. MMPose will automatically read the `checkpoint` and resume training from it. The command is as follows:
+### Resume from a specific checkpoint
+
+Pass the checkpoint to `--resume`:
 
 ```shell
 python tools/train.py configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_res50_8xb64-210e_coco-256x192.py \
-    --resume work_dirs/td-hm_res50_8xb64-210e_coco-256x192/latest.pth
+    --resume work_dirs/td-hm_res50_8xb64-210e_coco-256x192/epoch_100.pth
 ```
 
-If you hope to manually specify the `checkpoint` path in the config file, in addition to setting `resume=True`, you also need to set the `load_from`.
+Resume from the `epoch_<N>.pth` checkpoints. The best checkpoint,
+`best_coco_AP_epoch_<N>.pth`, holds only the model weights, without the
+optimizer state, so training cannot continue properly from it; use it for
+testing, or as `load_from` to fine-tune.
 
-It should be noted that if only `load_from` is set without setting `resume=True`, only the weights in the `checkpoint` will be loaded and the training will be restarted from scratch, instead of continuing from the previous state.
+### Save checkpoints often enough
 
-The following example is equivalent to the example above that specifies the `--resume` parameter:
+Most MMPose configs save a checkpoint every 10 epochs (`interval=10` of
+`default_hooks.checkpoint`), so an interruption can cost up to 10 epochs of
+training. To save every epoch and keep only the newest three checkpoints
+(each one is a few hundred MB, as it includes the optimizer state):
+
+```shell
+python tools/train.py ${CONFIG_FILE} \
+    --cfg-options default_hooks.checkpoint.interval=1 default_hooks.checkpoint.max_keep_ckpts=3
+```
+
+Use the same `--cfg-options` when you resume. Checkpoints are written to a
+temporary file first and renamed when complete, so an interruption while
+saving does not damage the previous checkpoints.
+
+### What to keep the same
+
+Resume with the same config, the same number of GPUs and batch size, and
+the same `--cfg-options` as the interrupted training. Changing the batch
+size or the number of GPUs changes the number of iterations in an epoch,
+which the learning-rate schedule counts. Mixed precision (`--amp`) can be
+switched on or off when resuming; training then simply continues in the new
+precision.
+
+A checkpoint written by MMPose 1.3 on the older stack (Python 3.9,
+PyTorch 2.0) can be resumed on this branch.
+
+### Is the result the same as without the interruption?
+
+Statistically yes, bit for bit usually not. At the start of every run the
+data loader workers are seeded from the random seed, so after resuming the
+random data augmentations (flips, crops, ...) of the following epochs
+differ from those an uninterrupted run would have drawn; random numbers
+drawn in the main process (dropout, drop path) restart from the seed
+too. Accuracy is the same within the usual run-to-run variation. If you need
+identical results, set a fixed seed, deterministic algorithms and
+non-persistent data loader workers:
+
+```shell
+python tools/train.py ${CONFIG_FILE} --cfg-options randomness.seed=0 \
+    randomness.deterministic=True train_dataloader.persistent_workers=False
+```
+
+With these settings a resumed run ends with exactly the same weights as an
+uninterrupted one, for models without dropout or drop path (tested with
+SimpleBaseline ResNet-50 and RTMPose-t, with and without `--amp`).
+
+### Resume with a config file
+
+Instead of `--resume`, set `resume = True` in the config; with
+`load_from = 'work_dirs/.../epoch_100.pth'` it resumes from that checkpoint,
+without `load_from` from the newest one in the work directory:
 
 ```python
 resume = True
-load_from = 'work_dirs/td-hm_res50_8xb64-210e_coco-256x192/latest.pth'
-# model settings
-model = dict(
-    ## omitted ##
-    )
+load_from = 'work_dirs/td-hm_res50_8xb64-210e_coco-256x192/epoch_100.pth'
 ```
+
+`load_from` without `resume = True` only loads the model weights and starts
+a new training from epoch 1 (fine-tuning).
 
 ## Freeze partial parameters during training
 
