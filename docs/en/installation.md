@@ -178,15 +178,14 @@ need either.
 ```shell
 git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
 cd mmpose
-pip install --no-build-isolation -v -e . --config-settings editable_mode=compat
+pip install --no-build-isolation -v -e .
 pip install -r requirements/albu.txt   # optional: Albumentation transform
 ```
 
 `-e` installs MMPose in editable mode: Python loads MMPose from this
 folder, so changes to the code take effect without reinstalling (see
 [Edit MMPose and train from your own folder](#edit-mmpose-and-train-from-your-own-folder)).
-`--config-settings editable_mode=compat` makes this work from any folder,
-including the folder that contains the clone. `--no-build-isolation` lets
+`--no-build-isolation` lets
 the install see the OpenCV package that is already present, so it does not
 add `opencv-python` next to `opencv-python-headless` (both write the same
 `cv2` files).
@@ -255,7 +254,7 @@ uv pip install --no-build-isolation "mmdet @ git+https://github.com/yiluzhou/mmd
 **Step B6.** Install MMPose from the cloned folder:
 
 ```shell
-uv pip install --no-build-isolation -e . --config-settings editable_mode=compat
+uv pip install --no-build-isolation -e .
 uv pip install -r requirements/albu.txt   # optional: Albumentation transform
 ```
 
@@ -415,9 +414,9 @@ the environment and install it from there:
 ```shell
 cd my_project
 git clone -b optimize-2026 https://github.com/yiluzhou/mmpose.git
-pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
+pip install --no-build-isolation -e mmpose
 # in a uv environment:
-# uv pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat
+# uv pip install --no-build-isolation -e mmpose
 ```
 
 This replaces any MMPose installed in the environment before, editable or
@@ -425,15 +424,21 @@ not. An environment holds one MMPose: to work on two clones at the same
 time, use one environment for each. Check which copy Python loads:
 
 ```shell
+cd ~   # any folder except my_project, see below
 python -c "import mmpose; print(mmpose.__file__)"
 # /home/me/my_project/mmpose/mmpose/__init__.py
 ```
 
-`--config-settings editable_mode=compat` puts the clone's folder on Python's
-path. Without it, the editable install still works, except when Python runs
-in the folder that contains the clone (`my_project` above): there the
-`mmpose` folder of the clone hides the installed package, and
-`mmpose.__file__` prints `None`.
+Import MMPose in Python started outside `my_project`, the folder that
+directly contains the clone. Started in `my_project` (`python -c ...`, the
+interactive prompt, or a script saved in `my_project`), Python takes the
+clone's top-level `mmpose` folder for the package: `mmpose.__file__`
+prints `None` and MMPose does not work. The tools are not affected:
+`python mmpose/tools/train.py` works from `my_project`, because Python looks
+for packages in the script's folder, not in the current one. To also run
+your own scripts in `my_project`, install the clone with
+`pip install --no-build-isolation -e mmpose --config-settings editable_mode=compat`
+instead, which puts the clone's folder on Python's path.
 
 **2. Change the code.** Edits to existing files take effect directly. A new
 module has to be imported somewhere so that its classes are registered,
