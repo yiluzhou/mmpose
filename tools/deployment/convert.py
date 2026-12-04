@@ -6,11 +6,11 @@
 
 For each target, picks MMDeploy's deploy config for the kind of model
 (heatmap, SimCC, RTMO or YOLOX-Pose; also MMDetection detectors, such as the
-person detectors that top-down models need), sets the input size of the
-model config, saves it as ``<work-dir>/<target>/deploy_cfg.py`` and runs
-MMDeploy's ``tools/deploy.py``, which writes the backend model
-(``end2end.onnx`` or ``end2end.engine``) and the files of the MMDeploy SDK
-into the same folder.
+person detectors that top-down models need), sets the input size (and, for
+one-stage models, the NMS thresholds) of the model config, saves it as
+``<work-dir>/<target>/deploy_cfg.py`` and runs MMDeploy's ``tools/deploy.py``,
+which writes the backend model (``end2end.onnx`` or ``end2end.engine``) and
+the files of the MMDeploy SDK into the same folder.
 ``tools/deployment/benchmark.py`` then compares the speed and the outputs of
 the converted models with the PyTorch model.
 
@@ -217,6 +217,23 @@ def set_input_size(deploy_cfg, kind, size):
                     shapes[key] = list(shapes[key][:-2]) + [h, w]
 
 
+def match_postprocessing(deploy_cfg, model_cfg):
+    """Use the NMS settings of the model config in the exported model.
+
+    MMDeploy's RTMO and YOLOX-Pose configs have fixed thresholds (IoU 0.5,
+    score 0.05), which differ from the model configs (RTMO: IoU 0.65, score
+    0.1) and so keep fewer overlapping people than PyTorch does.
+    """
+    test_cfg = model_cfg.model.get('test_cfg', {})
+    post = deploy_cfg.codebase_config.get('post_processing')
+    if post is None:
+        return
+    if 'nms_thr' in test_cfg:
+        post['iou_threshold'] = test_cfg['nms_thr']
+    if 'score_thr' in test_cfg:
+        post['score_threshold'] = test_cfg['score_thr']
+
+
 def build_deploy_cfg(mmdeploy_dir, kind, target, model_cfg, out_path):
     entry = DEPLOY_CFGS[kind][target]
     if entry is None:
@@ -228,6 +245,8 @@ def build_deploy_cfg(mmdeploy_dir, kind, target, model_cfg, out_path):
     if extra:
         deploy_cfg.merge_from_dict(extra)
     set_input_size(deploy_cfg, kind, input_size(model_cfg))
+    if kind in ('rtmo', 'yolox-pose'):
+        match_postprocessing(deploy_cfg, model_cfg)
     deploy_cfg.dump(out_path)
     return base
 
