@@ -131,10 +131,16 @@ def prepare_model_cfg(cfg):
     return cfg
 
 
+def to_numpy(x):
+    if isinstance(x, torch.Tensor):
+        x = x.detach().float().cpu().numpy()
+    return np.asarray(x, dtype=np.float64)
+
+
 def summarize(sample):
     inst = sample.pred_instances
-    kpts = np.asarray(inst.keypoints, dtype=np.float64)
-    scores = np.asarray(inst.keypoint_scores, dtype=np.float64)
+    kpts = to_numpy(inst.keypoints)
+    scores = to_numpy(inst.keypoint_scores)
     return kpts.reshape(-1, kpts.shape[-2],
                         2), scores.reshape(-1, scores.shape[-1])
 
