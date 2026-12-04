@@ -3,7 +3,7 @@
 This chapter will introduce how to export and deploy models trained with MMPose. It includes the following sections:
 
 - [Model Simplification](#model-simplification)
-- [Deploy with MMDeploy (modernize-2026 branch)](#deploy-with-mmdeploy-modernize-2026-branch)
+- [Deploy with MMDeploy (optimize-2026 branch)](#deploy-with-mmdeploy-optimize-2026-branch)
 - [Deployment with MMDeploy](#deployment-with-mmdeploy)
   - [Introduction to MMDeploy](#introduction-to-mmdeploy)
   - [Supported Models](#supported-models)
@@ -35,14 +35,16 @@ python tools/misc/publish_model.py ./epoch_10.pth ./epoch_10_publish.pth
 
 The script will automatically simplify the model, save the simplified model to the specified path, and add a timestamp to the filename, for example, `./epoch_10_publish-21815b2c_20230726.pth`.
 
-## Deploy with MMDeploy (modernize-2026 branch)
+## Deploy with MMDeploy (optimize-2026 branch)
 
-On this branch, use the `modernize-2026` branch of MMDeploy
-([yiluzhou/mmdeploy](https://github.com/yiluzhou/mmdeploy/tree/modernize-2026)),
+On this branch, use the `optimize-2026` branch of MMDeploy
+([yiluzhou/mmdeploy](https://github.com/yiluzhou/mmdeploy/tree/optimize-2026)),
 which runs on the same stack (Python 3.13+, PyTorch 2.10+, CUDA 13) with
 ONNX Runtime 1.32 (on the CPU and with the CUDA execution provider) and
 TensorRT 11.5, in FP32, FP16 and INT8. The released MMDeploy 1.3.1 does not
-run on this stack. The sections after this one describe the older stack.
+run on this stack. Its `optimize-2026` branch adds opt-in CUDA graphs, which make
+TensorRT and ONNX Runtime on the GPU faster at batch 1 (see
+[Faster inference](https://github.com/yiluzhou/mmdeploy/blob/optimize-2026/docs/en/02-how-to-run/faster_inference.md)). The sections after this one describe the older stack.
 
 MMPose has two scripts for it in `tools/deployment/`:
 
@@ -71,7 +73,20 @@ whose pre- and post-processing run in C++.
 
 Install MMDeploy into the environment where MMPose is installed (see
 [Installation](../installation.md)), so that it uses your MMPose, also an
-editable clone. With that environment active:
+editable clone. Building MMDeploy's custom operators needs a C++ compiler,
+CMake, Ninja, `wget`, `unzip` and `zstd`, and its SDK also the OpenCV C++
+library. On Ubuntu:
+
+```shell
+sudo apt install build-essential cmake ninja-build wget unzip zstd libopencv-dev
+```
+
+Without root rights, `pip install cmake ninja` and
+`conda install -c conda-forge --override-channels zstd` give the tools.
+Conda's OpenCV (`libopencv`) may not install into an environment created as
+in the installation guide; then build without the SDK (the Python API and
+the scripts below work without it), or set up MMDeploy in its own
+environment as described below. With the environment active:
 
 ```shell
 # ONNX Runtime and TensorRT for Python, and the FP16/INT8 converters
@@ -79,15 +94,15 @@ pip install onnx==1.23.2 onnxruntime-gpu==1.32.0 onnxconverter-common==1.16.0 \
     tensorrt-cu13==11.5.0.63 h5py
 # CPU only, instead: pip install onnx==1.23.2 onnxruntime==1.32.0 onnxconverter-common==1.16.0 h5py
 
-git clone -b modernize-2026 --recursive https://github.com/yiluzhou/mmdeploy.git
+git clone -b optimize-2026 --recursive https://github.com/yiluzhou/mmdeploy.git
 cd mmdeploy
 ```
 
 Then build MMDeploy's custom operators, and the SDK if you want it, and
 install the Python package, as described in MMDeploy's
-[Build the custom operators and the SDK](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#build-the-custom-operators-and-the-sdk)
+[Build the custom operators and the SDK](https://github.com/yiluzhou/mmdeploy/blob/optimize-2026/docs/en/get_started.md#build-the-custom-operators-and-the-sdk)
 (on a CPU-only machine:
-[CPU only](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#cpu-only),
+[CPU only](https://github.com/yiluzhou/mmdeploy/blob/optimize-2026/docs/en/get_started.md#cpu-only),
 from `get_backend_sdks.sh` on). In short, on a GPU machine:
 
 ```shell
@@ -110,8 +125,8 @@ export MMDEPLOY_DIR=$PWD                              # for MMPose's scripts
 
 `86` is the compute capability of an RTX 30 series GPU; use your GPU's (see
 the table in [Installation](../installation.md)). MMDeploy's own
-installation (Conda, uv or Docker) also works: it installs MMPose from this
-branch; to use your MMPose clone in it, run
+installation (Conda, uv or Docker) also works: it installs MMPose from the
+`modernize-2026` branch; to use your MMPose clone in it, run
 `pip install --no-build-isolation -e /path/to/mmpose` afterwards.
 
 Check it from the MMPose folder:
@@ -169,8 +184,8 @@ Each target gets a folder in `--work-dir` with the backend model
   with `--calib-dataset-cfg calib.py`.
 
 - `--deploy-cfg` uses one of your own deploy configs instead (with one
-  target); see MMDeploy's [configs/mmpose](https://github.com/yiluzhou/mmdeploy/tree/modernize-2026/configs/mmpose)
-  and [how to write a config](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/02-how-to-run/write_config.md).
+  target); see MMDeploy's [configs/mmpose](https://github.com/yiluzhou/mmdeploy/tree/optimize-2026/configs/mmpose)
+  and [how to write a config](https://github.com/yiluzhou/mmdeploy/blob/optimize-2026/docs/en/02-how-to-run/write_config.md).
 
 The script runs MMDeploy's `tools/deploy.py`; the command it ran is at the
 top of the conversion log, for example
@@ -213,6 +228,11 @@ The image is treated as one person box; for several people, run the
 detector first and pass each box through the test pipeline, as
 `mmpose.apis.inference_topdown` does.
 
+To run with CUDA graphs, add `backend_config = dict(cuda_graph=True)`
+to the deploy config (in `deploy_cfg.py`, or a config that has it as
+`_base_`); they apply to the Python API (`inference_model`, `tools/test.py`),
+not to the SDK.
+
 With the SDK, without PyTorch at run time (C, C++, C# and Java have the
 same API):
 
@@ -248,7 +268,7 @@ PyTorch without it (`--cfg-options model.test_cfg.flip_test=False` for
 HRNet-W32 77.1 AP on COCO val2017 (ground-truth boxes), without it 77.3 and
 75.7, which is what ONNX Runtime and TensorRT give in FP32 and FP16
 (MMDeploy's
-[accuracy tables](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#which-precision-to-use)).
+[accuracy tables](https://github.com/yiluzhou/mmdeploy/blob/optimize-2026/docs/en/get_started.md#which-precision-to-use)).
 
 ### Compare speed and outputs with PyTorch
 
@@ -288,6 +308,8 @@ provider on the GPU) on the same images, and prints a table such as:
 
 With `--device cpu`, it compares PyTorch on the CPU with the ONNX Runtime
 models on the CPU. `--out results.json` saves the numbers.
+`--cuda-graph` also times the GPU backends with CUDA graphs
+(`backend_config.cuda_graph=True`).
 
 Measured with this script on an RTX 3090 and an i9-10850K (10 cores, AVX2),
 batch 1, 50 COCO val2017 images; times in ms:
@@ -298,28 +320,37 @@ Network on the GPU, ms per image (ORT CUDA: ONNX Runtime with the CUDA execution
 
 | Model     | PyTorch FP32 | PyTorch AMP | ORT CUDA FP32 | TensorRT FP32 | TensorRT FP16 | TensorRT INT8 |
 | --------- | ------------ | ----------- | ------------- | ------------- | ------------- | ------------- |
-| RTMPose-m | 9.87         | 13.07       | 3.20          | 2.76          | 1.53          |               |
-| HRNet-W32 | 41.91        | 58.31       | 17.61         | 5.45          | 4.11          | 5.54          |
-| ViTPose-B | 8.02         | 10.75       | 4.72          | 2.34          | 1.27          |               |
-| RTMO-s    | 13.30        | 19.00       | 10.34         | 3.50          | 2.60          |               |
+| RTMPose-m | 9.75         | 12.67       | 3.16          | 2.79          | 1.67          |               |
+| HRNet-W32 | 44.55        | 59.80       | 16.98         | 5.44          | 4.09          | 5.55          |
+| ViTPose-B | 7.82         | 10.74       | 5.48          | 2.35          | 1.23          |               |
+| RTMO-s    | 12.71        | 18.39       | 9.93          | 3.54          | 2.71          |               |
 
 Network on the CPU, ms per image:
 
 | Model     | PyTorch FP32 | ORT FP32 | ORT FP16 | ORT INT8 static |
 | --------- | ------------ | -------- | -------- | --------------- |
-| RTMPose-m | 25.41        | 9.33     | 9.35     | 10.18           |
-| HRNet-W32 | 79.95        | 31.52    | 32.21    | 22.46           |
-| ViTPose-B | 98.86        | 85.89    | 91.76    |                 |
-| RTMO-s    | 104.18       | 57.73    | 63.54    |                 |
+| RTMPose-m | 24.93        | 9.22     | 9.42     | 10.27           |
+| HRNet-W32 | 82.31        | 31.79    | 31.73    | 22.38           |
+| ViTPose-B | 105.17       | 86.12    | 92.00    |                 |
+| RTMO-s    | 98.66        | 58.46    | 63.60    |                 |
 
 End to end, ms per image (an empty cell: the SDK cannot run the model):
 
 | Model     | PyTorch FP32 (GPU) | TensorRT FP16, Python API | TensorRT FP16, SDK | PyTorch FP32 (CPU) | ORT FP32 (CPU), Python API | ORT FP32 (CPU), SDK |
 | --------- | ------------------ | ------------------------- | ------------------ | ------------------ | -------------------------- | ------------------- |
-| RTMPose-m | 18.77              | 9.86                      | 1.70               | 32.28              | 22.29                      | 9.92                |
-| HRNet-W32 | 51.13              | 13.75                     | 4.38               | 86.79              | 44.92                      | 32.08               |
-| ViTPose-B | 18.36              | 10.30                     | 1.90               | 109.53             | 101.64                     | 85.32               |
-| RTMO-s    | 32.73              | 15.18                     |                    | 118.68             | 69.71                      |                     |
+| RTMPose-m | 18.83              | 10.29                     | 1.73               | 31.95              | 22.32                      | 9.96                |
+| HRNet-W32 | 54.09              | 13.86                     | 4.45               | 87.74              | 44.06                      | 31.74               |
+| ViTPose-B | 17.45              | 11.20                     | 1.86               | 110.41             | 100.75                     | 85.84               |
+| RTMO-s    | 31.42              | 14.92                     |                    | 114.50             | 71.94                      |                     |
+
+Network on the GPU with CUDA graphs (`--cuda-graph`), ms per image:
+
+| Model     | TensorRT FP16 | + CUDA graph | ORT CUDA FP32 | + CUDA graph |
+| --------- | ------------- | ------------ | ------------- | ------------ |
+| RTMPose-m | 1.67          | 0.74         | 3.16          | 1.43         |
+| HRNet-W32 | 4.09          | 2.05         | 16.98         | 5.13         |
+| ViTPose-B | 1.23          | 0.98         | 5.48          | 2.81         |
+| RTMO-s    | 2.71          | 1.48         | 9.93          | 8.53         |
 
 <!-- benchmark tables end -->
 
@@ -330,6 +361,11 @@ What the numbers show:
   kernels from Python, not computing; this is also why automatic mixed
   precision (AMP) is slower than FP32 here. ONNX Runtime with the CUDA
   execution provider is 1.5 to 3 times faster than PyTorch.
+- **CUDA graphs halve the GPU time of TensorRT FP16 for most models**
+  (RTMPose-m 0.74 instead of 1.67 ms, HRNet-W32 2.05 instead of 4.09 ms)
+  and make ONNX Runtime with CUDA 1.2 to 3.3 times faster, with the same
+  outputs. They help less for ViTPose-B, and ONNX Runtime with RTMO, whose
+  NMS runs on the CPU.
 - **End to end, the SDK is much faster than the Python API.** Through the
   Python API, preparing the image and decoding the keypoints in Python take
   about 9 ms per image, more than the network itself; the SDK does them in
@@ -364,6 +400,7 @@ What the numbers show:
 | Your situation                                         | Use                                                                                             |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | NVIDIA GPU, lowest latency                             | TensorRT FP16 (`trt-fp16`) with the SDK (C++ or Python); for RTMO, with the Python API          |
+| NVIDIA GPU, Python API, batch 1                        | `trt-fp16` with `backend_config = dict(cuda_graph=True)`                                        |
 | Keypoints must match PyTorch                           | `ort-fp32` or `trt-fp32` with the Python API                                                    |
 | CPU                                                    | `ort-fp32` with the SDK; for HRNet-like models, `ort-int8` after checking accuracy on your data |
 | RTMPose, RTMO and other CSPNeXt models on the CPU      | `ort-fp32`, not INT8                                                                            |
@@ -377,8 +414,8 @@ accuracy of the converted model on your validation data with MMDeploy's
 ## Deployment with MMDeploy
 
 This and the following sections describe MMDeploy 1.x on the older stack
-(Python 3.8 to 3.11, PyTorch 1.x and 2.0). On the `modernize-2026` branch, see
-[Deploy with MMDeploy (modernize-2026 branch)](#deploy-with-mmdeploy-modernize-2026-branch).
+(Python 3.8 to 3.11, PyTorch 1.x and 2.0). On the `optimize-2026` branch, see
+[Deploy with MMDeploy (optimize-2026 branch)](#deploy-with-mmdeploy-optimize-2026-branch).
 
 ### Introduction to MMDeploy
 
