@@ -3,6 +3,7 @@
 This chapter will introduce how to export and deploy models trained with MMPose. It includes the following sections:
 
 - [Model Simplification](#model-simplification)
+- [Deploy with MMDeploy (modernize-2026 branch)](#deploy-with-mmdeploy-modernize-2026-branch)
 - [Deployment with MMDeploy](#deployment-with-mmdeploy)
   - [Introduction to MMDeploy](#introduction-to-mmdeploy)
   - [Supported Models](#supported-models)
@@ -34,7 +35,266 @@ python tools/misc/publish_model.py ./epoch_10.pth ./epoch_10_publish.pth
 
 The script will automatically simplify the model, save the simplified model to the specified path, and add a timestamp to the filename, for example, `./epoch_10_publish-21815b2c_20230726.pth`.
 
+## Deploy with MMDeploy (modernize-2026 branch)
+
+On this branch, use the `modernize-2026` branch of MMDeploy
+([yiluzhou/mmdeploy](https://github.com/yiluzhou/mmdeploy/tree/modernize-2026)),
+which runs on the same stack (Python 3.13+, PyTorch 2.10+, CUDA 13) with
+ONNX Runtime 1.32 (on the CPU and with the CUDA execution provider) and
+TensorRT 11.5, in FP32, FP16 and INT8. The released MMDeploy 1.3.1 does not
+run on this stack. The sections after this one describe the older stack.
+
+MMPose has two scripts for it in `tools/deployment/`:
+
+- `convert.py` converts a model: it picks MMDeploy's deploy config for the
+  kind of model and the backend you choose, and runs MMDeploy's converter.
+- `benchmark.py` compares the converted models with the PyTorch model: the
+  speed of each, and how far their keypoints are from those of PyTorch.
+
+### Supported models and backends
+
+| Model kind                                  | Examples                       | ONNX Runtime FP32 / FP16 | ONNX Runtime INT8 | TensorRT FP32 / FP16 | TensorRT INT8 | SDK |
+| ------------------------------------------- | ------------------------------ | ------------------------ | ----------------- | -------------------- | ------------- | --- |
+| Top-down, heatmap (and regression) heads    | HRNet, ViTPose, SimpleBaseline | yes                      | yes               | yes                  | yes           | yes |
+| Top-down, SimCC heads                       | RTMPose, SimCC                 | yes                      | yes (inaccurate)  | yes                  | no            | yes |
+| One-stage bottom-up                         | RTMO                           | yes                      | yes               | yes                  | no            | no  |
+| One-stage bottom-up                         | YOLOX-Pose                     | FP32                     | no                | yes                  | no            | no  |
+| Person detectors (MMDetection) for top-down | RTMDet                         | yes                      | yes               | yes                  | yes           | yes |
+
+Other bottom-up models (DEKR, associative embedding) and 3D models are not
+supported by MMDeploy. "SDK" is MMDeploy's C/C++/Python inference library,
+whose pre- and post-processing run in C++.
+
+### Install MMDeploy
+
+Install MMDeploy into the environment where MMPose is installed (see
+[Installation](../installation.md)), so that it uses your MMPose, also an
+editable clone. With that environment active:
+
+```shell
+# ONNX Runtime and TensorRT for Python, and the FP16/INT8 converters
+pip install onnx==1.23.2 onnxruntime-gpu==1.32.0 onnxconverter-common==1.16.0 \
+    tensorrt-cu13==11.5.0.63 h5py
+# CPU only, instead: pip install onnx==1.23.2 onnxruntime==1.32.0 onnxconverter-common==1.16.0 h5py
+
+git clone -b modernize-2026 --recursive https://github.com/yiluzhou/mmdeploy.git
+cd mmdeploy
+```
+
+Then build MMDeploy's custom operators, and the SDK if you want it, and
+install the Python package, as described in MMDeploy's
+[Build the custom operators and the SDK](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#build-the-custom-operators-and-the-sdk)
+(on a CPU-only machine:
+[CPU only](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#cpu-only),
+from `get_backend_sdks.sh` on). In short, on a GPU machine:
+
+```shell
+PPLCV_CUDA_ARCHS="86" bash tools/scripts/get_backend_sdks.sh ort-gpu trt cudnn pplcv
+# set the variables it prints (ONNXRUNTIME_DIR, TENSORRT_DIR, CUDNN_DIR, PPLCV_DIR
+# and LD_LIBRARY_PATH), then build the operators and the SDK
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 \
+    -DMMDEPLOY_TARGET_DEVICES="cpu;cuda" -DMMDEPLOY_TARGET_BACKENDS="ort;trt" \
+    -DONNXRUNTIME_DIR=$ONNXRUNTIME_DIR -DTENSORRT_DIR=$TENSORRT_DIR \
+    -DCUDNN_DIR=$CUDNN_DIR -Dpplcv_DIR=$PPLCV_DIR/lib/cmake/ppl \
+    -DMMDEPLOY_BUILD_SDK=ON -DMMDEPLOY_BUILD_SDK_PYTHON_API=ON \
+    -DMMDEPLOY_BUILD_EXAMPLES=ON -DMMDEPLOY_CODEBASES="mmdet;mmpose" \
+    -DPython_EXECUTABLE=$(which python)
+cmake --build build -j 8 && cmake --install build
+pip install --no-build-isolation -e .
+export PYTHONPATH=$PWD/build/lib:$PYTHONPATH          # the SDK's Python API
+export LD_LIBRARY_PATH=$PWD/build/lib:$LD_LIBRARY_PATH
+export MMDEPLOY_DIR=$PWD                              # for MMPose's scripts
+```
+
+`86` is the compute capability of an RTX 30 series GPU; use your GPU's (see
+the table in [Installation](../installation.md)). MMDeploy's own
+installation (Conda, uv or Docker) also works: it installs MMPose from this
+branch; to use your MMPose clone in it, run
+`pip install --no-build-isolation -e /path/to/mmpose` afterwards.
+
+Check it from the MMPose folder:
+
+```shell
+python -c "import mmdeploy, mmpose; print(mmdeploy.__file__, mmpose.__file__)"
+python -c "import mmdeploy_runtime"   # only with the SDK
+```
+
+### Convert a model
+
+```shell
+python tools/deployment/convert.py \
+    configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py \
+    https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-m_simcc-aic-coco_pt-aic-coco_420e-256x192-63eb25f7_20230126.pth \
+    --targets ort-fp32 trt-fp16 --work-dir work_dirs/deploy/rtmpose-m
+```
+
+| Target     | Backend model                                                   | Runs on  |
+| ---------- | --------------------------------------------------------------- | -------- |
+| `ort-fp32` | ONNX Runtime, FP32: the same results as PyTorch                 | CPU, GPU |
+| `ort-fp16` | ONNX Runtime, FP16 weights and compute: half the file size      | CPU, GPU |
+| `ort-int8` | ONNX Runtime, static INT8, calibrated on 256 validation images  | CPU      |
+| `trt-fp32` | TensorRT engine, FP32                                           | GPU      |
+| `trt-fp16` | TensorRT engine, FP16                                           | GPU      |
+| `trt-int8` | TensorRT engine, INT8, calibrated as `ort-int8`                 | GPU      |
+
+Each target gets a folder in `--work-dir` with the backend model
+(`end2end.onnx` or `end2end.engine`), the deploy config the script used
+(`deploy_cfg.py`), the files of the SDK (`deploy.json`, `pipeline.json`,
+`detail.json`), the conversion log, and `output_pytorch.jpg` and
+`output_<backend>.jpg`, which show the keypoints of both on the test image.
+
+- `--mmdeploy` (or the variable `MMDEPLOY_DIR`) is the MMDeploy folder;
+  without it the script uses the folder of the installed `mmdeploy`.
+- The checkpoint can be a file or a URL.
+- TensorRT engines run only on the GPU model and the TensorRT version that
+  built them: convert them on the machine that runs them. Building one takes
+  1 to 4 minutes, an INT8 engine longer (calibration).
+- INT8 targets calibrate on the model config's validation dataset, which
+  must be there. The COCO configs use the boxes of a person detector
+  (`person_detection_results/...json`); to calibrate on the ground-truth
+  boxes instead, or on your own images, pass a config that changes the
+  dataset, for example `calib.py`:
+
+  ```python
+  # calib.py in the MMPose folder
+  _base_ = ['configs/body_2d_keypoint/topdown_heatmap/coco/td-hm_hrnet-w32_8xb64-210e_coco-256x192.py']
+  val_dataloader = dict(batch_size=1, dataset=dict(bbox_file=None))
+  ```
+
+  with `--calib-dataset-cfg calib.py`.
+
+- `--deploy-cfg` uses one of your own deploy configs instead (with one
+  target); see MMDeploy's [configs/mmpose](https://github.com/yiluzhou/mmdeploy/tree/modernize-2026/configs/mmpose)
+  and [how to write a config](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/02-how-to-run/write_config.md).
+
+The script runs MMDeploy's `tools/deploy.py`; the command it ran is at the
+top of the conversion log, for example
+
+```shell
+python $MMDEPLOY_DIR/tools/deploy.py work_dirs/deploy/rtmpose-m/trt-fp16/deploy_cfg.py \
+    configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py \
+    rtmpose-m_simcc-aic-coco_pt-aic-coco_420e-256x192-63eb25f7_20230126.pth \
+    tests/data/coco/000000000785.jpg \
+    --work-dir work_dirs/deploy/rtmpose-m/trt-fp16 --device cuda --dump-info
+```
+
+**Top-down models need a person detector.** Convert one the same way, for
+example the RTMDet-m person detector of RTMPose:
+
+```shell
+python tools/deployment/convert.py \
+    projects/rtmpose/rtmdet/person/rtmdet_m_640-8xb32_coco-person.py \
+    https://download.openmmlab.com/mmpose/v1/projects/rtmpose/rtmdet_m_8xb32-100e_coco-obj365-person-235e8209.pth \
+    --targets trt-fp16 --work-dir work_dirs/deploy/rtmdet-m-person
+```
+
+### Run a converted model
+
+With MMDeploy's Python API, which uses MMPose's pre- and post-processing:
+
+```python
+from mmdeploy.apis import inference_model
+
+result = inference_model(
+    model_cfg='configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py',
+    deploy_cfg='work_dirs/deploy/rtmpose-m/trt-fp16/deploy_cfg.py',
+    backend_files=['work_dirs/deploy/rtmpose-m/trt-fp16/end2end.engine'],
+    img='tests/data/coco/000000000785.jpg',
+    device='cuda')
+print(result[0].pred_instances.keypoints)   # a PoseDataSample, as in MMPose
+```
+
+The image is treated as one person box; for several people, run the
+detector first and pass each box through the test pipeline, as
+`mmpose.apis.inference_topdown` does.
+
+With the SDK, without PyTorch at run time (C, C++, C# and Java have the
+same API):
+
+```python
+import cv2
+from mmdeploy_runtime import Detector, PoseDetector
+
+img = cv2.imread('tests/data/coco/000000197388.jpg')
+detector = Detector('work_dirs/deploy/rtmdet-m-person/trt-fp16', 'cuda', 0)
+pose = PoseDetector('work_dirs/deploy/rtmpose-m/trt-fp16', 'cuda', 0)
+
+bboxes, labels, _ = detector(img)
+bboxes = bboxes[(labels == 0) & (bboxes[:, 4] > 0.5), :4]   # persons, score > 0.5
+keypoints = pose(img, bboxes)   # (persons, keypoints, 3): x, y, score
+```
+
+MMDeploy's demos do the same from the command line, also on videos with
+tracking: `python $MMDEPLOY_DIR/demo/python/det_pose.py`,
+`demo/python/pose_tracker.py`, and the C++ programs in
+`$MMDEPLOY_DIR/build/bin`.
+
+Evaluate a converted model on a dataset with MMDeploy's `tools/test.py`:
+
+```shell
+python $MMDEPLOY_DIR/tools/test.py work_dirs/deploy/rtmpose-m/trt-fp16/deploy_cfg.py \
+    configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py \
+    --model work_dirs/deploy/rtmpose-m/trt-fp16/end2end.engine --device cuda
+```
+
+The exported models do not do flip test, so compare their results with
+PyTorch without it (`--cfg-options model.test_cfg.flip_test=False` for
+`tools/test.py` of MMPose): with flip test, PyTorch gives RTMPose-m 77.8 and
+HRNet-W32 77.1 AP on COCO val2017 (ground-truth boxes), without it 77.3 and
+75.7, which is what ONNX Runtime and TensorRT give in FP32 and FP16
+(MMDeploy's
+[accuracy tables](https://github.com/yiluzhou/mmdeploy/blob/modernize-2026/docs/en/get_started.md#which-precision-to-use)).
+
+### Compare speed and outputs with PyTorch
+
+```shell
+python tools/deployment/benchmark.py \
+    configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py \
+    rtmpose-m_simcc-aic-coco_pt-aic-coco_420e-256x192-63eb25f7_20230126.pth \
+    --work-dir work_dirs/deploy/rtmpose-m --device cuda --sdk \
+    --images data/coco/val2017 --num-images 50
+```
+
+runs PyTorch FP32, PyTorch with automatic mixed precision (FP16), and every
+model converted into `--work-dir` (ONNX Runtime with the CUDA execution
+provider on the GPU) on the same images, and prints a table such as:
+
+BENCH_EXAMPLE
+
+- **Network**: the network alone, from the preprocessed input on the device
+  to the raw outputs (batch `--batch-size`, default 1). This is what the
+  backends speed up.
+- **End-to-end**: from a decoded image to the keypoints through the Python
+  API (test pipeline, normalization, network, decoding), per image.
+- **SDK** (`--sdk`): the same with the SDK, whose pre- and post-processing
+  run in C++.
+- **Keypoint distance**: mean and largest distance, in pixels of the image,
+  between the keypoints of each model and those of PyTorch FP32, over the
+  keypoints PyTorch scores at least 0.5, on all `--num-images` images. Each
+  image is used as one person box, which is larger than a real box, so a
+  pixel of the heatmap covers several pixels of the image.
+
+With `--device cpu`, it compares PyTorch on the CPU with the ONNX Runtime
+models on the CPU. `--out results.json` saves the numbers.
+
+Measured with this script on an RTX 3090 and an i9-10850K (10 cores, AVX2),
+batch 1, 50 COCO val2017 images; times in ms:
+
+POSE_TABLES
+
+What the numbers show:
+
+POSE_FINDINGS
+
+### Which backend to use
+
+POSE_WHICH
+
 ## Deployment with MMDeploy
+
+This and the following sections describe MMDeploy 1.x on the older stack
+(Python 3.8 to 3.11, PyTorch 1.x and 2.0). On the `modernize-2026` branch, see
+[Deploy with MMDeploy (modernize-2026 branch)](#deploy-with-mmdeploy-modernize-2026-branch).
 
 ### Introduction to MMDeploy
 
