@@ -255,6 +255,15 @@ python $MMDEPLOY_DIR/tools/test.py work_dirs/deploy/rtmpose-m/trt-fp16/deploy_cf
     --model work_dirs/deploy/rtmpose-m/trt-fp16/end2end.engine --device cuda
 ```
 
+and the same model through the SDK, with MMDeploy's SDK deploy config and
+the folder of the converted model:
+
+```shell
+python $MMDEPLOY_DIR/tools/test.py $MMDEPLOY_DIR/configs/mmpose/pose-detection_sdk_static-256x192.py \
+    configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_aic-coco-256x192.py \
+    --model work_dirs/deploy/rtmpose-m/trt-fp16 --device cuda
+```
+
 The exported models do not do flip test, so compare their results with
 PyTorch without it (`--cfg-options model.test_cfg.flip_test=False` for
 `tools/test.py` of MMPose): with flip test, PyTorch gives RTMPose-m 77.8 and
@@ -279,12 +288,12 @@ provider on the GPU) on the same images, and prints a table such as:
 
 | Model              | Network ms (batch 1) | End-to-end ms/img | Keypoint distance to PyTorch FP32 (mean / max) | SDK ms/img | SDK vs PyTorch FP32 |
 | ------------------ | -------------------- | ----------------- | ---------------------------------------------- | ---------- | ------------------- |
-| PyTorch FP32       | 9.87                 | 18.77             | 0.000 / 0.00 px                                | -          | -                   |
-| PyTorch AMP (FP16) | 13.07                | 22.79             | 0.198 / 2.82 px                                | -          | -                   |
-| ort-fp32           | 3.20                 | 15.11             | 0.037 / 2.08 px                                | 3.60       | 4.033 / 17.82 px    |
-| ort-fp16           | 3.79                 | 13.34             | 0.277 / 2.08 px                                | 4.19       | 4.029 / 17.82 px    |
-| trt-fp32           | 2.76                 | 12.34             | 0.052 / 2.08 px                                | 2.95       | 4.023 / 17.82 px    |
-| trt-fp16           | 1.53                 | 9.86              | 0.286 / 2.82 px                                | 1.70       | 4.031 / 17.82 px    |
+| PyTorch FP32       | 10.41                | 20.52             | 0.000 / 0.00 px                                | -          | -                   |
+| PyTorch AMP (FP16) | 13.58                | 24.77             | 0.225 / 2.95 px                                | -          | -                   |
+| ort-fp32           | 3.60                 | 16.46             | 0.045 / 2.08 px                                | 3.99       | 0.182 / 2.08 px     |
+| ort-fp16           | 4.04                 | 16.11             | 0.269 / 2.08 px                                | 4.59       | 0.336 / 2.08 px     |
+| trt-fp32           | 2.90                 | 14.09             | 0.137 / 2.08 px                                | 3.06       | 0.269 / 2.08 px     |
+| trt-fp16           | 1.54                 | 12.17             | 0.272 / 2.82 px                                | 1.78       | 0.373 / 2.95 px     |
 
 - **Network**: the network alone, from the preprocessed input on the device
   to the raw outputs (batch `--batch-size`, default 1). This is what the
@@ -311,61 +320,68 @@ Network on the GPU, ms per image (ORT CUDA: ONNX Runtime with the CUDA execution
 
 | Model     | PyTorch FP32 | PyTorch AMP | ORT CUDA FP32 | TensorRT FP32 | TensorRT FP16 | TensorRT INT8 |
 | --------- | ------------ | ----------- | ------------- | ------------- | ------------- | ------------- |
-| RTMPose-m | 9.87         | 13.07       | 3.20          | 2.76          | 1.53          |               |
-| HRNet-W32 | 41.91        | 58.31       | 17.61         | 5.45          | 4.11          | 5.54          |
-| ViTPose-B | 8.02         | 10.75       | 4.72          | 2.34          | 1.27          |               |
+| RTMPose-m | 10.41        | 13.58       | 3.60          | 2.90          | 1.54          |               |
+| HRNet-W32 | 44.88        | 58.83       | 17.30         | 5.37          | 4.22          | 5.82          |
+| ViTPose-B | 7.95         | 11.10       | 5.35          | 2.42          | 1.19          |               |
 | RTMO-s    | 13.30        | 19.00       | 10.34         | 3.50          | 2.60          |               |
 
 Network on the CPU, ms per image:
 
 | Model     | PyTorch FP32 | ORT FP32 | ORT FP16 | ORT INT8 static |
 | --------- | ------------ | -------- | -------- | --------------- |
-| RTMPose-m | 25.41        | 9.33     | 9.35     | 10.18           |
-| HRNet-W32 | 79.95        | 31.52    | 32.21    | 22.46           |
-| ViTPose-B | 98.86        | 85.89    | 91.76    |                 |
+| RTMPose-m | 26.44        | 10.13    | 10.65    | 11.41           |
+| HRNet-W32 | 80.36        | 31.58    | 31.26    | 21.70           |
+| ViTPose-B | 100.05       | 84.37    | 89.54    |                 |
 | RTMO-s    | 104.18       | 57.73    | 63.54    |                 |
 
 End to end, ms per image (an empty cell: the SDK cannot run the model):
 
 | Model     | PyTorch FP32 (GPU) | TensorRT FP16, Python API | TensorRT FP16, SDK | PyTorch FP32 (CPU) | ORT FP32 (CPU), Python API | ORT FP32 (CPU), SDK |
 | --------- | ------------------ | ------------------------- | ------------------ | ------------------ | -------------------------- | ------------------- |
-| RTMPose-m | 18.77              | 9.86                      | 1.70               | 32.28              | 22.29                      | 9.92                |
-| HRNet-W32 | 51.13              | 13.75                     | 4.38               | 86.79              | 44.92                      | 32.08               |
-| ViTPose-B | 18.36              | 10.30                     | 1.90               | 109.53             | 101.64                     | 85.32               |
+| RTMPose-m | 20.52              | 12.17                     | 1.78               | 34.94              | 22.50                      | 10.81               |
+| HRNet-W32 | 54.50              | 14.20                     | 4.51               | 86.33              | 45.29                      | 32.11               |
+| ViTPose-B | 17.80              | 12.96                     | 2.11               | 109.20             | 100.14                     | 84.09               |
 | RTMO-s    | 32.73              | 15.18                     |                    | 118.68             | 69.71                      |                     |
 
 <!-- benchmark tables end -->
 
 What the numbers show:
 
-- **On the GPU, TensorRT FP16 runs the networks 5 to 10 times faster than
+- **On the GPU, TensorRT FP16 runs the networks 5 to 11 times faster than
   PyTorch FP32.** At batch 1, PyTorch spends most of its time launching GPU
   kernels from Python, not computing; this is also why automatic mixed
   precision (AMP) is slower than FP32 here. ONNX Runtime with the CUDA
-  execution provider is 1.5 to 3 times faster than PyTorch.
+  execution provider is 1.3 to 3 times faster than PyTorch.
 - **End to end, the SDK is much faster than the Python API.** Through the
   Python API, preparing the image and decoding the keypoints in Python take
-  about 9 ms per image, more than the network itself; the SDK does them in
-  C++. With TensorRT FP16, RTMPose-m takes 1.7 ms per image with the SDK,
-  9.9 ms with the Python API and 18.8 ms with PyTorch.
+  10 to 12 ms per image, more than the network itself; the SDK does them in
+  C++. With TensorRT FP16, RTMPose-m takes 1.8 ms per image with the SDK,
+  12.2 ms with the Python API and 20.5 ms with PyTorch.
 - **On the CPU, ONNX Runtime FP32 is 2.5 times faster than PyTorch** for the
   convolutional models (RTMPose-m, HRNet-W32) and 1.8 times for RTMO-s, but
-  only 1.15 times for ViTPose-B. FP16 is not faster on the CPU (most x86
+  only 1.2 times for ViTPose-B. FP16 is not faster on the CPU (most x86
   CPUs have no FP16 arithmetic); it only halves the model file.
-- **INT8 suits HRNet, not RTMPose.** Static INT8 makes HRNet-W32 1.4 times
+- **INT8 suits HRNet, not RTMPose.** Static INT8 makes HRNet-W32 1.5 times
   faster on the CPU than FP32 (COCO AP 75.3 instead of 75.8, from MMDeploy's
   tables); for RTMPose-m it is not faster and moves the keypoints by tens of
   pixels (AP 72.3 instead of 77.3). TensorRT INT8 is slower than TensorRT
   FP16 for HRNet-W32 on this GPU.
-- **FP32 backends give the keypoints of PyTorch** (0.05 px apart on average),
-  FP16 0.1 to 0.3 px apart, which costs at most 0.1 AP.
-- **The SDK's results differ slightly from the Python API's.** Its C++ pre-
-  and post-processing is a re-implementation: it treats a box as one pixel
-  wider and taller (the convention of MMPose 0.x), and decodes some heads a
-  little differently. On COCO val2017 with ground-truth boxes (TensorRT
-  FP16): RTMPose-m 77.2 AP (Python API 77.3), HRNet-W32 75.8 (75.8),
-  ViTPose-B 76.9 (77.4). The SDK does not run RTMO and YOLOX-Pose
-  (`BottomupResize` is not implemented in C++); use the Python API for them.
+- **FP32 backends give the keypoints of PyTorch** (at most 0.15 px apart on
+  average), FP16 0.05 to 0.4 px apart, which costs at most 0.1 AP.
+- **The SDK gives the keypoints of the Python API.** Its C++ pre- and
+  post-processing follows MMPose 1.x: the same box, the same affine warp
+  (also UDP, as ViTPose uses) and the same decoding. On COCO val2017 with
+  ground-truth boxes (TensorRT FP16, MMDeploy's `tools/test.py`), the SDK and
+  the Python API give the same AP: RTMPose-m 77.3, HRNet-W32 75.8, ViTPose-B
+  77.4. On the images above, the SDK's keypoints are on average at most
+  0.3 px further from those of PyTorch FP32 than the Python API's with the
+  same backend model (4 px with MMDeploy builds older than 4 December
+  2026). A single keypoint can still move by one heatmap pixel where a
+  heatmap has two almost equal peaks, because the SDK's OpenCV and the
+  OpenCV of Python warp the image very slightly differently. The SDK does
+  not run RTMO and YOLOX-Pose (`BottomupResize` and their decoding are not
+  implemented in C++): loading them raises an error. Use the Python API for
+  them.
 - **RTMO keeps the people PyTorch keeps** because `convert.py` sets the NMS
   thresholds of the exported model to those of the model config (IoU 0.65,
   score 0.1); MMDeploy's RTMO deploy configs use 0.5 and 0.05, with which
