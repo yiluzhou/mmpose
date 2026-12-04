@@ -280,7 +280,11 @@ models on the CPU. `--out results.json` saves the numbers.
 Measured with this script on an RTX 3090 and an i9-10850K (10 cores, AVX2),
 batch 1, 50 COCO val2017 images; times in ms:
 
+<!-- benchmark tables start -->
+
 POSE_TABLES
+
+<!-- benchmark tables end -->
 
 What the numbers show:
 

@@ -59,7 +59,7 @@ def parse_args():
     parser.add_argument(
         '--images',
         default=osp.join(osp.dirname(__file__), '../../tests/data/coco'),
-        help='image folder (images are used in turn)')
+        help='image folder, searched recursively (images are used in turn)')
     parser.add_argument(
         '--num-images',
         type=int,
@@ -162,7 +162,8 @@ def compare(ref, other):
     used = set()
     for i in range(len(rk)):
         sure = rs[i] >= 0.5
-        if not sure.any():
+        if not sure.any() or (len(rk) > 1 and rs[i].mean() < 0.5):
+            # bottom-up: only people PyTorch is confident about
             continue
         cand = [(np.linalg.norm(rk[i][sure] - ok[j][sure], axis=-1).mean(), j)
                 for j in range(len(ok)) if j not in used]
@@ -235,8 +236,8 @@ def load_images(path, num):
     if osp.isdir(path):
         import os
         files = sorted(
-            osp.join(path, f) for f in os.listdir(path)
-            if f.lower().endswith(exts))
+            osp.join(root, f) for root, _, names in os.walk(path)
+            for f in names if f.lower().endswith(exts))
     else:
         files = [path]
     files = files[:num]
