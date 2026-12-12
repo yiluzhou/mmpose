@@ -385,6 +385,15 @@ MobileNetV2 was limited by its two workers on this machine (20 CPU threads):
 worker change matters more on faster GPUs and for models that need little
 computation per image.
 
+Validation and testing give the same metrics to the last digit, and the
+CPU work around the model is faster: heatmap decoding (keypoint refinement
+and the DARK/UDP Gaussian blur), OKS NMS and the temporary results file of
+`CocoMetric` work on all keypoints or instances at once. A full COCO val2017
+validation on 72,792 detector boxes takes 165 s instead of 192 s for
+ResNet-50, 434 s instead of 465 s for ViTPose-B and 104 s instead of 109 s
+for RTMPose-m; most of the remaining time is the model itself (with flip
+test). RTMO-s does not use these steps and is unchanged.
+
 New options, off by default:
 
 | Option              | Effect                                                                                                                                                                                |
