@@ -98,17 +98,21 @@ def oks_iou(g: np.ndarray,
     yg = g[1::3]
     vg = g[2::3]
     ious = np.zeros(len(d), dtype=np.float32)
-    for n_d in range(0, len(d)):
-        xd = d[n_d, 0::3]
-        yd = d[n_d, 1::3]
-        vd = d[n_d, 2::3]
-        dx = xd - xg
-        dy = yd - yg
-        e = (dx**2 + dy**2) / vars / ((a_g + a_d[n_d]) / 2 + np.spacing(1)) / 2
-        if vis_thr is not None:
-            ind = list((vg > vis_thr) & (vd > vis_thr))
-            e = e[ind]
-        ious[n_d] = np.sum(np.exp(-e)) / len(e) if len(e) != 0 else 0.0
+    if len(d) == 0:
+        return ious
+    # all instances at once, with the same arithmetic as one at a time
+    d = np.asarray(d).reshape(len(d), -1)
+    dx = d[:, 0::3] - xg
+    dy = d[:, 1::3] - yg
+    a_d = np.asarray(a_d)
+    e = (dx**2 + dy**2) / vars / ((a_g + a_d[:, None]) / 2 + np.spacing(1)) / 2
+    if vis_thr is None:
+        ious[:] = np.exp(-e).sum(axis=1) / e.shape[1] if e.shape[1] else 0.0
+        return ious
+    vis = (vg > vis_thr) & (d[:, 2::3] > vis_thr)
+    for n_d in range(len(d)):
+        e_n = e[n_d][vis[n_d]]
+        ious[n_d] = np.sum(np.exp(-e_n)) / len(e_n) if len(e_n) != 0 else 0.0
     return ious
 
 
