@@ -298,27 +298,28 @@ floating point rounding; it keeps one tensor less for the backward pass,
 which lowers the memory of RTMO and YOLOX-Pose.
 
 Training speed in seconds per iteration on one RTX 3090 (WSL2), with the
-configs' batch sizes, 8 data loader workers and float32:
+configs' batch sizes, 8 data loader workers and float32. Each run trains on
+the COCO val2017 images; the time is the mean over 60 iterations after 20
+warm-up iterations, and the table gives the mean of two or three runs:
 
 | Model (batch size)              | `modernize-2026` | `optimize-2026` | Speed-up | Peak memory     |
 | ------------------------------- | ---------------- | --------------- | -------- | --------------- |
-| ResNet-50 heatmap, 256x192 (64) | 0.360 s          | 0.202 s         | 1.79x    | 6.3 GB, same    |
-| HRNet-w32 heatmap, 256x192 (64) | 0.539 s          | 0.379 s         | 1.42x    | 9.4 GB, same    |
-| RTMPose-m, 256x192 (256)        | 1.686 s          | 0.652 s         | 2.59x    | 16.9 GB, same   |
-| RTMO-s, 640x640 (32)            | 2.836 s (\*)     | 0.791 s         | 3.58x    | 22.5 -> 18.8 GB |
-| ViTPose-B, 256x192 (64)         | 0.666 s          | 0.504 s         | 1.32x    | 8.7 GB, same    |
-| DEKR HRNet-w32, 512x512 (10)    | 0.611 s          | 0.546 s         | 1.12x    | 11.8 GB, same   |
+| ResNet-50 heatmap, 256x192 (64) | 0.344 s          | 0.182 s         | 1.89x    | 6.3 GB, same    |
+| HRNet-w32 heatmap, 256x192 (64) | 0.489 s          | 0.334 s         | 1.46x    | 9.4 GB, same    |
+| RTMPose-m, 256x192 (256)        | 1.421 s          | 0.453 s         | 3.14x    | 16.9 GB, same   |
+| RTMO-s, 640x640 (32)            | 2.552 s (\*)     | 0.621 s         | 4.11x    | 22.5 -> 18.7 GB |
+| ViTPose-B, 256x192 (64)         | 0.634 s          | 0.485 s         | 1.31x    | 8.7 GB, same    |
+| DEKR HRNet-w32, 512x512 (10)    | 0.508 s          | 0.475 s         | 1.07x    | 11.8 GB, same   |
 
 (\*) With the default allocator, RTMO-s reserved 34 GB on the 24 GB GPU,
-which WSL2 serves from system memory; with expandable segments alone the
-`modernize-2026` code takes 0.969 s per iteration.
+which WSL2 serves from system memory.
 
-The GPU was busy 47-69 % of the time with `modernize-2026` and 83-93 % with
-`optimize-2026` for the ResNet, HRNet and ViTPose models, and 25 -> 57 % for
-RTMPose-m. RTMPose-m still waits about 0.2 s per iteration for its data
-loader (its augmentations for 256 samples need more than 8 workers), and
-RTMO-s keeps the GPU busy only about a third of the time: its SimOTA target
-assignment handles one image at a time with many small GPU operations.
+With `modernize-2026`, the ResNet, HRNet and ViTPose models waited about
+0.14 s per iteration for their data loader; with `optimize-2026` they wait
+0.02 s or less. RTMPose-m waited 0.78 s per iteration and kept the GPU busy
+21-24 % of the time; it now waits about 0.04 s and the GPU is busy 75-79 %
+of the time. RTMO-s does not wait for data, but its SimOTA target assignment
+handles one image at a time with many small GPU operations.
 
 To use your own allocator settings, set `PYTORCH_CUDA_ALLOC_CONF` before
 starting `tools/train.py`; the tools then leave it as it is. On WSL2 this
