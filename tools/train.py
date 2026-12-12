@@ -8,6 +8,7 @@ from mmengine.config import Config, DictAction
 from mmengine.runner import Runner
 
 from mmpose.utils import raise_num_workers
+from mmpose.utils.checkpoint import checkpoint_backbone
 
 
 def use_expandable_segments():
@@ -60,6 +61,11 @@ def parse_args():
         action='store_true',
         help='feed the model channels-last (NHWC) images, which makes '
         'convolutions faster on tensor cores, especially with --amp')
+    parser.add_argument(
+        '--grad-checkpoint',
+        action='store_true',
+        help='keep less in GPU memory: recompute the activations of the '
+        'backbone blocks in the backward pass. Same results, slower steps')
     parser.add_argument(
         '--exact',
         action='store_true',
@@ -213,6 +219,10 @@ def main():
     runner = Runner.from_cfg(cfg)
     if workers_note:
         runner.logger.info(workers_note)
+    if args.grad_checkpoint:
+        blocks = checkpoint_backbone(runner.model)
+        runner.logger.info(f'Activation checkpointing: {blocks} backbone '
+                           'blocks are recomputed in the backward pass.')
 
     # start training
     runner.train()
