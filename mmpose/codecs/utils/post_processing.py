@@ -220,13 +220,19 @@ def gaussian_blur(heatmaps: np.ndarray, kernel: int = 11) -> np.ndarray:
     border = (kernel - 1) // 2
     K, H, W = heatmaps.shape
 
+    origin_max = [np.max(heatmaps[k]) for k in range(K)]
+    # blur the keypoints as channels of one image, in chunks of the channel
+    # count OpenCV accepts; each channel is blurred exactly as on its own
+    dr = np.zeros((H + 2 * border, W + 2 * border, K), dtype=np.float32)
+    dr[border:-border, border:-border] = heatmaps.transpose(1, 2, 0)
+    for c in range(0, K, 128):
+        chunk = dr[..., c:c + 128]
+        chunk[...] = cv2.GaussianBlur(
+            np.ascontiguousarray(chunk), (kernel, kernel),
+            0).reshape(chunk.shape)
+    heatmaps[...] = dr[border:-border, border:-border].transpose(2, 0, 1)
     for k in range(K):
-        origin_max = np.max(heatmaps[k])
-        dr = np.zeros((H + 2 * border, W + 2 * border), dtype=np.float32)
-        dr[border:-border, border:-border] = heatmaps[k].copy()
-        dr = cv2.GaussianBlur(dr, (kernel, kernel), 0)
-        heatmaps[k] = dr[border:-border, border:-border].copy()
-        heatmaps[k] *= origin_max / np.max(heatmaps[k])
+        heatmaps[k] *= origin_max[k] / np.max(heatmaps[k])
     return heatmaps
 
 

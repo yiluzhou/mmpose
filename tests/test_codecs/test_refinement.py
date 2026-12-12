@@ -45,3 +45,31 @@ class TestRefineKeypoints(TestCase):
             ref = _refine_reference(kpts.copy(), heatmaps)
             self.assertEqual(out.dtype, ref.dtype)
             np.testing.assert_array_equal(out, ref)
+
+
+def _gaussian_blur_reference(heatmaps, kernel=11):
+    """gaussian_blur one keypoint at a time, as before it was vectorized."""
+    import cv2
+    border = (kernel - 1) // 2
+    K, H, W = heatmaps.shape
+    for k in range(K):
+        origin_max = np.max(heatmaps[k])
+        dr = np.zeros((H + 2 * border, W + 2 * border), dtype=np.float32)
+        dr[border:-border, border:-border] = heatmaps[k].copy()
+        dr = cv2.GaussianBlur(dr, (kernel, kernel), 0)
+        heatmaps[k] = dr[border:-border, border:-border].copy()
+        heatmaps[k] *= origin_max / np.max(heatmaps[k])
+    return heatmaps
+
+
+class TestGaussianBlur(TestCase):
+
+    def test_same_as_reference(self):
+        from mmpose.codecs.utils import gaussian_blur
+        rng = np.random.default_rng(0)
+        for K in (1, 17, 133, 260):
+            for kernel in (3, 11, 17):
+                heatmaps = (rng.random((K, 64, 48))**8).astype(np.float32)
+                out = gaussian_blur(heatmaps.copy(), kernel)
+                ref = _gaussian_blur_reference(heatmaps.copy(), kernel)
+                np.testing.assert_array_equal(out, ref)
