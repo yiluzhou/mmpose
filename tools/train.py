@@ -33,6 +33,36 @@ def use_expandable_segments():
         os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
 
 
+def use_fused_optimizer(cfg):
+    """Run Adam and AdamW as one fused CUDA kernel per step with ``--amp``.
+
+    Most of MMPose's training configs use Adam or AdamW. PyTorch's fused
+    implementation does the same update in fewer kernels and takes the loss
+    scale directly, so the optimizer step no longer waits for the GPU to
+    check for infinite gradients. It rounds differently in the last bits,
+    so it is used only with ``--amp``, which changes the arithmetic anyway;
+    in float32 it is hardly faster. Left alone when the config chooses an
+    implementation (``fused`` or ``foreach``) or uses another optimizer,
+    and with ``--exact``.
+
+    Returns:
+        bool: Whether the config was changed.
+    """
+    import torch
+    optimizer = cfg.get('optim_wrapper', {}).get('optimizer')
+    if not optimizer or not torch.cuda.is_available():
+        return False
+    kind = optimizer.get('type')
+    if kind in (torch.optim.Adam, torch.optim.AdamW):
+        kind = kind.__name__
+    if kind not in ('Adam', 'AdamW', 'torch.Adam', 'torch.AdamW'):
+        return False
+    if 'fused' in optimizer or 'foreach' in optimizer:
+        return False
+    optimizer.fused = True
+    return True
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description='Train a pose model')
     parser.add_argument('config', help='train config file path')
@@ -69,9 +99,10 @@ def parse_args():
     parser.add_argument(
         '--exact',
         action='store_true',
-        help='keep everything that changes results, even within random '
-        'variation, as in the config: the number of data loader workers is '
-        'not raised')
+        help='keep everything that changes results, even in the last bits or '
+        'within random variation, as in the config: the number of data '
+        'loader workers is not raised, and with --amp Adam and AdamW are '
+        'not fused')
     parser.add_argument(
         '--no-validate',
         action='store_true',
@@ -209,6 +240,8 @@ def main():
     workers_note = None
     if not args.exact:
         workers_note = raise_num_workers(cfg, args.cfg_options)
+        if args.amp:
+            use_fused_optimizer(cfg)
 
     # set preprocess configs to model
     if 'preprocess_cfg' in cfg:
