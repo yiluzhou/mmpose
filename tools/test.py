@@ -9,6 +9,8 @@ from mmengine.config import Config, DictAction
 from mmengine.hooks import Hook
 from mmengine.runner import Runner
 
+from mmpose.utils import raise_num_workers
+
 
 def use_expandable_segments():
     """Let PyTorch's CUDA allocator grow and shrink its memory segments.
@@ -168,9 +170,13 @@ def main():
     # load config
     cfg = Config.fromfile(args.config)
     cfg = merge_args(cfg, args)
+    # more workers make testing faster and do not change the results
+    workers_note = raise_num_workers(cfg, args.cfg_options)
 
     # build the runner from config
     runner = Runner.from_cfg(cfg)
+    if workers_note:
+        runner.logger.info(workers_note)
 
     if args.out:
 
