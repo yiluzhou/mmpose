@@ -28,20 +28,18 @@ def refine_keypoints(keypoints: np.ndarray,
     N, K = keypoints.shape[:2]
     H, W = heatmaps.shape[1:]
 
-    for n, k in product(range(N), range(K)):
-        x, y = keypoints[n, k, :2].astype(int)
-
-        if 1 < x < W - 1 and 0 < y < H:
-            dx = heatmaps[k, y, x + 1] - heatmaps[k, y, x - 1]
-        else:
-            dx = 0.
-
-        if 1 < y < H - 1 and 0 < x < W:
-            dy = heatmaps[k, y + 1, x] - heatmaps[k, y - 1, x]
-        else:
-            dy = 0.
-
-        keypoints[n, k] += np.sign([dx, dy], dtype=np.float32) * 0.25
+    # all keypoints at once; the same arithmetic as one keypoint at a time
+    x, y = np.moveaxis(keypoints[..., :2].astype(int), -1, 0)
+    k = np.broadcast_to(np.arange(K), (N, K))
+    xc, yc = np.clip(x, 0, W - 1), np.clip(y, 0, H - 1)
+    zero = np.zeros((), dtype=heatmaps.dtype)
+    dx = np.where((1 < x) & (x < W - 1) & (0 < y) & (y < H),
+                  heatmaps[k, yc, np.clip(x + 1, 0, W - 1)] -
+                  heatmaps[k, yc, np.clip(x - 1, 0, W - 1)], zero)
+    dy = np.where((1 < y) & (y < H - 1) & (0 < x) & (x < W),
+                  heatmaps[k, np.clip(y + 1, 0, H - 1), xc] -
+                  heatmaps[k, np.clip(y - 1, 0, H - 1), xc], zero)
+    keypoints += np.sign(np.stack([dx, dy], axis=-1), dtype=np.float32) * 0.25
 
     return keypoints
 
