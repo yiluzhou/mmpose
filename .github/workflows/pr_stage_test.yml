@@ -14,7 +14,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# The OpenMMLab dependencies are built from the optimize-2026 (mmengine, mmcv)
+# The OpenMMLab dependencies are built from the turbo-2026 (mmengine), optimize-2026 (mmcv)
 # and modernize-2026 branches by scripts/install_deps.sh (no released wheels
 # support this stack).
 jobs:

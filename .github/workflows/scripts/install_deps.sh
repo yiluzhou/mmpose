@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install MMPose's OpenMMLab dependencies: mmengine and mmcv from the
-# optimize-2026 branches (training speed and memory changes), xtcocotools,
+# Install MMPose's OpenMMLab dependencies: mmengine from the turbo-2026 and
+# mmcv from the optimize-2026 branch (training speed and memory changes), xtcocotools,
 # mmdetection and mmpretrain from the modernize-2026 branches.
 #
 # Upstream mmengine, mmcv, mmdetection, mmpretrain and xtcocotools have no
@@ -12,15 +12,16 @@
 # commands in docs/en/installation.md.
 #
 #   FORK=https://github.com/<user> BRANCH=modernize-2026 \
-#   OPT_BRANCH=optimize-2026 bash install_deps.sh
+#   ENGINE_BRANCH=turbo-2026 OPT_BRANCH=optimize-2026 bash install_deps.sh
 set -euxo pipefail
 FORK=${FORK:-https://github.com/yiluzhou}
 BRANCH=${BRANCH:-modernize-2026}
+ENGINE_BRANCH=${ENGINE_BRANCH:-turbo-2026}
 OPT_BRANCH=${OPT_BRANCH:-optimize-2026}
 
 python -m pip install -U pip setuptools wheel ninja cython numpy \
     opencv-python-headless
-python -m pip install "mmengine @ git+${FORK}/mmengine.git@${OPT_BRANCH}"
+python -m pip install "mmengine @ git+${FORK}/mmengine.git@${ENGINE_BRANCH}"
 python -m pip install --no-build-isolation -v \
     "mmcv @ git+${FORK}/mmcv.git@${OPT_BRANCH}"
 python -m pip install --no-build-isolation \
