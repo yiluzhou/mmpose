@@ -92,6 +92,13 @@ def parse_args():
         help='feed the model channels-last (NHWC) images, which makes '
         'convolutions faster on tensor cores, especially with --amp')
     parser.add_argument(
+        '--tf32',
+        action='store_true',
+        help='compute float32 matrix products (linear layers, attention) '
+        'in TF32 on Ampere or newer GPUs: faster for transformer models, '
+        'with a 10-bit mantissa for the inputs. Convolutions already use '
+        'TF32 by default in PyTorch')
+    parser.add_argument(
         '--grad-checkpoint',
         action='store_true',
         help='keep less in GPU memory: recompute the activations of the '
@@ -237,6 +244,9 @@ def main():
 
     # merge CLI arguments to config
     cfg = merge_args(cfg, args)
+    if args.tf32:
+        import torch
+        torch.backends.cuda.matmul.fp32_precision = 'tf32'
     workers_note = None
     if not args.exact:
         workers_note = raise_num_workers(cfg, args.cfg_options)
