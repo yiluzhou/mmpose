@@ -20,22 +20,26 @@ By default, MMPose prefers GPU to CPU. If you want to train a model on CPU, plea
 CUDA_VISIBLE_DEVICES=-1 python tools/train.py ${CONFIG_FILE} [ARGS]
 ```
 
-| ARGS                                  | Description                                                                                                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CONFIG_FILE`                         | The path to the config file.                                                                                                                                        |
-| `--work-dir WORK_DIR`                 | The target folder to save logs and checkpoints. Defaults to a folder with the same name as the config file under `./work_dirs`.                                     |
-| `--resume [RESUME]`                   | Resume training. If specify a path, resume from it, while if not specify, try to auto resume from the latest checkpoint.                                            |
-| `--amp`                               | Enable automatic-mixed-precision training.                                                                                                                          |
-| `--amp-dtype {float16,bfloat16}`      | Data type of the mixed-precision training enabled by `--amp`. Defaults to `float16`. `bfloat16` needs an Ampere (RTX 30 series, A100) or newer GPU.                 |
-| `--channels-last`                     | Feed the model channels-last (NHWC) images, which makes convolutions faster on tensor cores, especially with `--amp`. See [Training speed and memory](#training-speed-and-memory). |
-| `--no-validate`                       | **Not suggested**. Disable checkpoint evaluation during training.                                                                                                   |
-| `--auto-scale-lr`                     | Automatically rescale the learning rate according to the actual batch size and the original batch size.                                                             |
-| `--cfg-options CFG_OPTIONS`           | Override some settings in the used config, the key-value pair in xxx=yyy format will be merged into the config file. If the value to be overwritten is a list, it should be of the form of either `key="[a,b]"` or `key=a,b`. The argument also allows nested list/tuple values, e.g. `key="[(a,b),(c,d)]"`. Note that quotation marks are necessary and that **no white space is allowed**. |
-| `--show-dir SHOW_DIR`                 | The directory to save the result visualization images generated during validation.                                                                                  |
-| `--show`                              | Visualize the prediction result in a window.                                                                                                                        |
-| `--interval INTERVAL`                 | The interval of samples to visualize.                                                                                                                               |
-| `--wait-time WAIT_TIME`               | The display time of every window (in seconds). Defaults to 1.                                                                                                       |
-| `--launcher {none,pytorch,slurm,mpi}` | Options for job launcher.                                                                                                                                           |
+| ARGS                                                 | Description                                                                                                                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CONFIG_FILE`                                        | The path to the config file.                                                                                                                         |
+| `--work-dir WORK_DIR`                                | The target folder to save logs and checkpoints. Defaults to a folder with the same name as the config file under `./work_dirs`.                      |
+| `--resume [RESUME]`                                  | Resume training. If specify a path, resume from it, while if not specify, try to auto resume from the latest checkpoint.                             |
+| `--amp`                                              | Enable automatic-mixed-precision training.                                                                                                           |
+| `--amp-dtype {float16,bfloat16}`                     | Data type of the mixed-precision training enabled by `--amp`. Defaults to `float16`. `bfloat16` needs an Ampere (RTX 30 series, A100) or newer GPU.  |
+| `--channels-last`                                    | Feed the model channels-last (NHWC) images, which makes convolutions faster on tensor cores, especially with `--amp`. See [Training speed and memory](#training-speed-and-memory). |
+| `--exact`                                            | Keep the config's data loader worker counts, and with `--amp` do not fuse Adam and AdamW. See [Added in turbo-2026](#added-in-turbo-2026).           |
+| `--grad-checkpoint`                                  | Recompute the backbone's activations in the backward pass instead of keeping them: much less GPU memory, slower steps, same results.                 |
+| `--tf32`                                             | Compute float32 matrix products (linear layers, attention) in TF32 on Ampere or newer GPUs. Faster for transformer models such as ViTPose.           |
+| `--compile [{default,reduce-overhead,max-autotune}]` | Compile the backbone, neck and head with `torch.compile`. Faster for most CNN models after a compilation time of up to a few minutes. Put it after the config path. Not with `--grad-checkpoint`. |
+| `--no-validate`                                      | **Not suggested**. Disable checkpoint evaluation during training.                                                                                    |
+| `--auto-scale-lr`                                    | Automatically rescale the learning rate according to the actual batch size and the original batch size.                                              |
+| `--cfg-options CFG_OPTIONS`                          | Override some settings in the used config, the key-value pair in xxx=yyy format will be merged into the config file. If the value to be overwritten is a list, it should be of the form of either `key="[a,b]"` or `key=a,b`. The argument also allows nested list/tuple values, e.g. `key="[(a,b),(c,d)]"`. Note that quotation marks are necessary and that **no white space is allowed**. |
+| `--show-dir SHOW_DIR`                                | The directory to save the result visualization images generated during validation.                                                                   |
+| `--show`                                             | Visualize the prediction result in a window.                                                                                                         |
+| `--interval INTERVAL`                                | The interval of samples to visualize.                                                                                                                |
+| `--wait-time WAIT_TIME`                              | The display time of every window (in seconds). Defaults to 1.                                                                                        |
+| `--launcher {none,pytorch,slurm,mpi}`                | Options for job launcher.                                                                                                                            |
 
 ### Train with multiple GPUs
 
@@ -329,6 +333,104 @@ while with expandable segments the job stops with an out-of-memory error.
 To get the spilling back, start training with
 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False`.
 
+### Added in turbo-2026
+
+The `turbo-2026` branch builds on `optimize-2026` and adds the following.
+
+On by default:
+
+| Change                                                                                                                            | Where                          |
+| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| The training loop takes the next batch from the data loader and starts copying it to the GPU while the GPU runs the backward pass | MMEngine `EpochBasedTrainLoop` |
+| Data samples' metainfo is copied faster, and the logging history appends in place instead of copying itself                       | MMEngine                       |
+| `tools/train.py` and `tools/test.py` raise the number of data loader workers when the machine has the cores and memory for them   | MMPose `raise_num_workers`     |
+| With `--amp`, Adam and AdamW use PyTorch's fused CUDA implementation                                                              | `tools/train.py`               |
+
+The first two give the same training as `optimize-2026`: with the same worker
+counts, an RTMPose-t job reached the same AP to the last digit.
+
+Many configs use two data loader workers per GPU. `tools/train.py` raises the
+count to at most 8, and to at most the CPU cores per training process minus
+one, as long as about 1 GB per worker fits into half of the available memory
+(the limit of a container or cgroup counts too). The log says when it does:
+
+```text
+Data loader workers raised for speed: train_dataloader 2 -> 8. Use --exact or --cfg-options <loader>.num_workers=N to keep a count.
+```
+
+More workers do not change what the pipeline does, but each sample's random
+augmentation is drawn by another worker, so a run differs as it would with
+another random seed; validation and test results do not change. Fused Adam
+and AdamW change the floating point rounding of the weight update. To keep
+both as before, add `--exact`. To set a worker count yourself, use
+`--cfg-options train_dataloader.num_workers=N`; counts given there are kept.
+
+Training speed in seconds per iteration, measured as above (8 data loader
+workers on both branches, so the worker change is not included):
+
+| Model                        | `optimize-2026` | `turbo-2026` | `optimize-2026` `--amp` | `turbo-2026` `--amp` |
+| ---------------------------- | --------------- | ------------ | ----------------------- | -------------------- |
+| ResNet-50 heatmap, 256x192   | 0.185 s         | 0.178 s      | 0.115 s                 | 0.110 s              |
+| MobileNetV2 heatmap, 256x192 | 0.112 s         | 0.109 s      | 0.083 s                 | 0.078 s              |
+| HRNet-w32 heatmap, 256x192   | 0.333 s         | 0.328 s      | 0.275 s                 | 0.260 s              |
+| ResNet-50 RLE, 256x192       | 0.163 s         | 0.159 s      | 0.115 s                 | 0.106 s              |
+| RTMPose-m, 256x192           | 0.443 s         | 0.427 s      | 0.294 s                 | 0.275 s              |
+| RTMO-s, 640x640              | 0.608 s         | 0.609 s      | 0.549 s                 | 0.548 s              |
+| ViTPose-B, 256x192           | 0.485 s         | 0.482 s      | 0.219 s                 | 0.207 s              |
+| DEKR HRNet-w32, 512x512      | 0.478 s         | 0.477 s      | 0.414 s                 | 0.387 s              |
+
+Peak memory does not change. With the configs' own worker counts, only
+MobileNetV2 was limited by its two workers on this machine (20 CPU threads):
+0.130 s per iteration with `optimize-2026`, 0.109 s with `turbo-2026`. The
+worker change matters more on faster GPUs and for models that need little
+computation per image.
+
+New options, off by default:
+
+| Option              | Effect                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--grad-checkpoint` | Recomputes the activations of the backbone's blocks in the backward pass. Works for any backbone; the results do not change (batch-norm statistics are updated once per step).        |
+| `--tf32`            | Float32 matrix products in TF32 (10-bit mantissa) on Ampere or newer GPUs. Convolutions already use TF32 by default in PyTorch, so it only helps models with linear layers and attention. |
+| `--compile [MODE]`  | Compiles the backbone, neck and head with `torch.compile`; the loss, target assignment and decoding stay in Python. The first iterations take 10 s to 3 minutes longer. Checkpoints are the same with and without it. |
+
+Seconds per iteration with this branch (peak memory in brackets):
+
+| Model               | default         | `--grad-checkpoint` | `--amp`         | `--amp --grad-checkpoint` | `--compile` | `--amp --compile` | `--tf32` |
+| ------------------- | --------------- | ------------------- | --------------- | ------------------------- | ----------- | ----------------- | -------- |
+| ResNet-50 heatmap   | 0.178 (6.3 GB)  | 0.230 (3.1 GB)      | 0.110 (3.5 GB)  | 0.142 (1.8 GB)            | 0.159       | 0.098             | -        |
+| MobileNetV2 heatmap | 0.109 (5.6 GB)  | 0.130 (1.8 GB)      | 0.078 (2.9 GB)  | 0.115 (1.0 GB)            | 0.095       | 0.075             | -        |
+| HRNet-w32 heatmap   | 0.328 (9.4 GB)  | 0.450 (2.9 GB)      | 0.260 (5.0 GB)  | 0.444 (1.7 GB)            | 0.293       | 0.258             | -        |
+| ResNet-50 RLE       | 0.159 (5.3 GB)  | 0.214 (2.3 GB)      | 0.106 (2.9 GB)  | 0.159 (1.5 GB)            | 0.140       | 0.103             | 0.158    |
+| RTMPose-m           | 0.427 (16.9 GB) | 0.533 (6.9 GB)      | 0.275 (8.4 GB)  | 0.337 (3.6 GB)            | 0.501       | 0.255             | 0.429    |
+| RTMO-s              | 0.609 (18.8 GB) | 0.641 (11.3 GB)     | 0.548 (10.4 GB) | 0.564 (6.7 GB)            | 0.644       | 0.606             | 0.593    |
+| ViTPose-B           | 0.482 (8.7 GB)  | 0.621 (2.4 GB)      | 0.207 (5.5 GB)  | 0.265 (2.0 GB)            | 0.463       | 0.203             | 0.368    |
+| DEKR HRNet-w32      | 0.477 (11.8 GB) | 0.588 (5.6 GB)      | 0.387 (6.3 GB)  | 0.558 (3.2 GB)            | 0.439       | 0.373             | -        |
+
+`--grad-checkpoint` keeps more memory free than `model.backbone.with_cp=True`
+where both work (ResNet-50 3.1 GB for both, HRNet-w32 2.9 GB instead of 3.7 GB,
+DEKR 5.6 GB instead of 7.0 GB), at a similar cost in time. `--compile` makes
+the heatmap and regression CNNs 4-15 % faster, but RTMPose-m (float32) and
+RTMO-s slower; RTMO-s compiles again for new input shapes. The `--amp --grad-checkpoint` and `--amp --compile` columns were measured without fused
+Adam and AdamW. `--tf32` was measured for the models with linear layers;
+ViTPose-B is 1.31x faster with it.
+
+Accuracy with this branch, from the same training jobs as below (mean and
+standard deviation over the seeds), with the default settings (workers
+raised automatically), with `--amp --channels-last` (also fused Adam and
+AdamW), and with `--tf32`:
+
+| Job (seeds)                      | `modernize-2026`, float32 | `turbo-2026`    | `--amp --channels-last` | `--tf32`        |
+| -------------------------------- | ------------------------- | --------------- | ----------------------- | --------------- |
+| ResNet-50 on locust, AUC (3)     | 0.9307 ± 0.0002           | 0.9308 ± 0.0006 | 0.9306 ± 0.0007         | -               |
+| ResNet-50 on zebra, AUC (3)      | 0.9217 ± 0.0008           | 0.9217 ± 0.0005 | 0.9210 ± 0.0018         | -               |
+| RTMPose-t, AP (2)                | 0.5676 ± 0.0021           | 0.5685 ± 0.0015 | 0.5661 ± 0.0034         | -               |
+| RTMO-s fine-tune, AP (2)         | 0.5557 ± 0.0069           | 0.5583 ± 0.0041 | 0.5537 ± 0.0109         | -               |
+| ViTPose-S, AP (2)                | 0.4954 ± 0.0022           | 0.5005 ± 0.0026 | 0.4963 ± 0.0007         | 0.4986 ± 0.0014 |
+| DEKR HRNet-w32 fine-tune, AP (2) | 0.6886 ± 0.0014           | 0.6872 ± 0.0009 | 0.6883 ± 0.0005         | -               |
+| HRNetV2-W18 on locust, AUC (3)   | 0.9341 ± 0.0004           | 0.9341 ± 0.0004 | 0.9340 ± 0.0001         | -               |
+
+All lie within the spread of the `modernize-2026` runs.
+
 ### Faster options
 
 These options change the arithmetic or trade speed for memory, so they are
@@ -390,7 +492,10 @@ minutes instead of 30.
 | You need results that match earlier float32 runs exactly         | No extra option. The defaults are already faster.                     |
 | You want the fastest training on an RTX 20 series or newer GPU   | `--amp --channels-last`                                               |
 | Float16 training gives `nan` losses                              | `--amp --amp-dtype bfloat16 --channels-last` (RTX 30 series or newer) |
-| The batch does not fit in GPU memory                             | `--amp --channels-last` first; then add `model.backbone.with_cp=True` |
+| The batch does not fit in GPU memory                             | `--amp --channels-last` first; then add `--grad-checkpoint`           |
+| The model is a transformer (ViTPose) and you train in float32    | `--tf32` (RTX 30 series or newer)                                     |
+| A CNN heatmap or regression model trains for many epochs         | Try `--compile` and compare `time` after the first iterations         |
+| You need results that match the config's worker count exactly    | `--exact`                                                             |
 | The input size is fixed (top-down models) and you train for long | Try `--cfg-options env_cfg.cudnn_benchmark=True` and compare `time`   |
 | The model uses deformable convolution (DEKR)                     | `--amp --channels-last`; bfloat16 is not supported                    |
 
@@ -403,9 +508,8 @@ python tools/train.py ${CONFIG_FILE} --amp --channels-last
 # same, but with bfloat16 on Ampere or newer GPUs
 python tools/train.py ${CONFIG_FILE} --amp --amp-dtype bfloat16 --channels-last
 
-# least memory, for backbones that support activation checkpointing
-python tools/train.py ${CONFIG_FILE} --amp --channels-last \
-    --cfg-options model.backbone.with_cp=True
+# least memory, for any backbone
+python tools/train.py ${CONFIG_FILE} --amp --channels-last --grad-checkpoint
 ```
 
 Check the first few hundred iterations of a new setup: if the loss becomes
@@ -413,9 +517,10 @@ Check the first few hundred iterations of a new setup: if the loss becomes
 
 ### Other tips
 
-- Many configs use few data loader workers (for example 2 for the ResNet
-  top-down configs). If `data_time` is a large part of `time` in the training
-  log, raise `train_dataloader.num_workers`.
+- `tools/train.py` raises low data loader worker counts by itself (see
+  [Added in turbo-2026](#added-in-turbo-2026)). If `data_time` is still a
+  large part of `time` in the training log, set
+  `train_dataloader.num_workers` higher with `--cfg-options`.
 - With `randomness.seed` set, training with `Albumentation` is now
   reproducible: the transform seeds the albumentations 2 random generator in
   each data loader worker from the worker's seed.
