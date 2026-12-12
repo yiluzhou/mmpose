@@ -543,7 +543,12 @@ class CocoMetric(BaseMetric):
             cat_results.extend(result)
 
         res_file = f'{outfile_prefix}.keypoints.json'
-        dump(cat_results, res_file, sort_keys=True, indent=4)
+        if self.outfile_prefix is None:
+            # a temporary file, only read back for the evaluation: without
+            # indentation, json writes it with its much faster C encoder
+            dump(cat_results, res_file, sort_keys=True)
+        else:
+            dump(cat_results, res_file, sort_keys=True, indent=4)
 
     def _do_python_keypoint_eval(self, outfile_prefix: str) -> list:
         """Do keypoint evaluation using COCOAPI.
