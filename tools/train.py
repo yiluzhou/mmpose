@@ -9,6 +9,7 @@ from mmengine.runner import Runner
 
 from mmpose.utils import raise_num_workers
 from mmpose.utils.checkpoint import checkpoint_backbone
+from mmpose.utils.compile import compile_model
 
 
 def use_expandable_segments():
@@ -104,6 +105,15 @@ def parse_args():
         help='keep less in GPU memory: recompute the activations of the '
         'backbone blocks in the backward pass. Same results, slower steps')
     parser.add_argument(
+        '--compile',
+        nargs='?',
+        const='default',
+        choices=['default', 'reduce-overhead', 'max-autotune'],
+        help='compile the backbone, neck and head with torch.compile, '
+        'optionally with a mode. Faster for most CNNs after a compilation '
+        'time of up to a few minutes; slower for some models such as '
+        'RTMPose and RTMO. Not with --grad-checkpoint')
+    parser.add_argument(
         '--exact',
         action='store_true',
         help='keep everything that changes results, even in the last bits or '
@@ -156,6 +166,8 @@ def parse_args():
     # of `--local_rank`.
     parser.add_argument('--local_rank', '--local-rank', type=int, default=0)
     args = parser.parse_args()
+    if args.compile and args.grad_checkpoint:
+        parser.error('--compile and --grad-checkpoint cannot be combined')
     if 'LOCAL_RANK' not in os.environ:
         os.environ['LOCAL_RANK'] = str(args.local_rank)
 
@@ -266,6 +278,11 @@ def main():
         blocks = checkpoint_backbone(runner.model)
         runner.logger.info(f'Activation checkpointing: {blocks} backbone '
                            'blocks are recomputed in the backward pass.')
+    if args.compile:
+        options = {} if args.compile == 'default' else {'mode': args.compile}
+        parts = compile_model(runner.model, **options)
+        runner.logger.info(f'torch.compile ({args.compile}): '
+                           f'{", ".join(parts)}')
 
     # start training
     runner.train()
